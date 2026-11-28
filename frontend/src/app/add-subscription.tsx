@@ -24,7 +24,9 @@ export default function AddSubscriptionScreen() {
 
   const [billingCycle, setBillingCycle] = useState<BillingCycle>("monthly");
 
-  const handleSave = () => {
+  const [saving,setSaving] = useState(false);
+  const handleSave = async () => {
+    if(saving)return;
     const parsedAmount = Number(amount.replace(",", "."));
 
     if (!name.trim() || !Number.isFinite(parsedAmount) || parsedAmount <= 0) {
@@ -43,14 +45,15 @@ export default function AddSubscriptionScreen() {
       return;
     }
 
-    addSubscription({
+    setSaving(true);
+    try { await addSubscription({
       name: name.trim(),
       amount: parsedAmount,
       billingCycle,
       nextPaymentDate: date,
     });
 
-    router.back();
+    router.back(); } catch(e) { Alert.alert("Hata",String(e)); } finally {setSaving(false);}
   };
 
   return (
@@ -109,7 +112,7 @@ export default function AddSubscriptionScreen() {
         placeholderTextColor="#64748B"
       />
 
-      <Pressable style={styles.button} onPress={handleSave}>
+      <Pressable style={styles.button} disabled={saving} onPress={handleSave}>
         <Text style={styles.buttonText}>Kaydet</Text>
       </Pressable>
     </ScrollView>

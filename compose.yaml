@@ -15,7 +15,7 @@ services:
   api:
     build: ./backend
     ports:
-      - "127.0.0.1:8080:8080"
+      - "8080:8080"
     environment:
       ConnectionStrings__DefaultConnection: Host=db;Database=subtrack;Username=subtrack;Password=local-development-only
       Database__Initialize: "true"

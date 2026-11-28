@@ -1,10 +1,13 @@
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
-import { SubscriptionProvider } from "../context/SubscriptionContext";
+import AuthScreen from "../components/subtrack/AuthScreen";
+import { SubscriptionProvider, useSubscriptions } from "../context/SubscriptionContext";
 
-export default function RootLayout() {
+function AppStack() {
+  const { signedIn } = useSubscriptions();
+  if (!signedIn) return <AuthScreen />;
   return (
-    <SubscriptionProvider>
+    <>
       <StatusBar style="light" />
 
       <Stack
@@ -33,6 +36,8 @@ export default function RootLayout() {
           }}
         />
       </Stack>
-    </SubscriptionProvider>
+    </>
   );
 }
+
+export default function RootLayout(){return <SubscriptionProvider><AppStack /></SubscriptionProvider>;}

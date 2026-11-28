@@ -1,0 +1,26 @@
+services:
+  db:
+    image: postgres:17
+    environment:
+      POSTGRES_DB: subtrack
+      POSTGRES_USER: subtrack
+      POSTGRES_PASSWORD: local-development-only
+    volumes:
+      - postgres_data:/var/lib/postgresql/data
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U subtrack -d subtrack"]
+      interval: 5s
+      timeout: 5s
+      retries: 10
+  api:
+    build: ./backend
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      ConnectionStrings__DefaultConnection: Host=db;Database=subtrack;Username=subtrack;Password=local-development-only
+      Database__Initialize: "true"
+    depends_on:
+      db:
+        condition: service_healthy
+volumes:
+  postgres_data:

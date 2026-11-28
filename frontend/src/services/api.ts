@@ -5,6 +5,16 @@ export async function api<T>(path: string, method = "GET", body?: unknown, token
     method, headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
     ...(body === undefined ? {} : { body: JSON.stringify(body) })
   });
-  if (!response.ok) throw new Error("API error: " + response.status);
+  if (!response.ok) {
+    const raw = await response.text();
+    let message = raw;
+    try {
+      const problem = JSON.parse(raw);
+      message = problem.errors
+        ? Object.values(problem.errors).flat().join("\n")
+        : problem.detail || problem.title || raw;
+    } catch { /* Plain text response */ }
+    throw new Error(message || "API error: " + response.status);
+  }
   return response.status === 204 || response.headers.get("content-length") === "0" ? undefined as T : await response.text().then(t => t ? JSON.parse(t) : undefined);
 }

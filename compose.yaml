@@ -20,7 +20,6 @@ services:
       - "8080:8080"
     environment:
       ConnectionStrings__DefaultConnection: Host=db;Database=subtrack;Username=subtrack;Password=local-development-only
-      Database__Initialize: "true"
     depends_on:
       db:
         condition: service_healthy

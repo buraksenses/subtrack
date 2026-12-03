@@ -24,9 +24,19 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
 app.MapSubscriptionEndpoints();
-if (app.Configuration.GetValue<bool>("Database:Initialize"))
+if (args.Contains("--migrate"))
 {
     await using var scope = app.Services.CreateAsyncScope();
-    await scope.ServiceProvider.GetRequiredService<AppDbContext>().Database.EnsureCreatedAsync();
+
+    var dbContext = scope.ServiceProvider
+        .GetRequiredService<AppDbContext>();
+
+    app.Logger.LogInformation("Database migration started.");
+
+    await dbContext.Database.MigrateAsync();
+
+    app.Logger.LogInformation("Database migration completed.");
+
+    return;
 }
 app.Run();

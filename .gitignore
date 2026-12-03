@@ -19,3 +19,8 @@ obj/
 
 # IDE
 .idea/
+
+# Local database backups
+/backup-before-baseline.sql
+/existing-schema.sql
+/initial-migration.sql

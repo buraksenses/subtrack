@@ -1,5 +1,5 @@
 import { BrandColors } from "@/constants/theme";
-import { useRef, useState } from "react";
+import { useRef, useState, type ComponentRef } from "react";
 import {
   Alert,
   View,
@@ -16,7 +16,7 @@ import {
 import { SafeAreaView } from "react-native-safe-area-context";
 import { useSubscriptions } from "../../context/SubscriptionContext";
 export default function AuthScreen() {
-  const passwordRef = useRef<TextInput>(null);
+  const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
   const { login } = useSubscriptions();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");

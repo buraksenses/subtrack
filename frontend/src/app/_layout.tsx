@@ -6,7 +6,7 @@ import { SubscriptionProvider, useSubscriptions } from "../context/SubscriptionC
 
 function AppStack() {
   const { signedIn } = useSubscriptions();
-  if (!signedIn) return <AuthScreen />;
+  if (!signedIn) return <><StatusBar style="light" /><AuthScreen /></>;
   return (
     <>
       <StatusBar style="light" />
@@ -29,6 +29,7 @@ function AppStack() {
           }}
         />
 
+        <Stack.Screen name="settings" options={{title:"Ayarlar"}} />
         <Stack.Screen
           name="add-subscription"
           options={{

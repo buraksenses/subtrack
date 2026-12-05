@@ -1,4 +1,11 @@
-import { Alert, FlatList, Pressable, StyleSheet, Text, View } from "react-native";
+import {
+  Alert,
+  FlatList,
+  Pressable,
+  StyleSheet,
+  Text,
+  View,
+} from "react-native";
 
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
@@ -9,7 +16,8 @@ import { useSubscriptions } from "../context/SubscriptionContext";
 export default function HomeScreen() {
   const router = useRouter();
 
-  const { subscriptions, removeSubscription, logout, deleteAccount, reload } = useSubscriptions();
+  const { subscriptions, removeSubscription, logout, deleteAccount, reload } =
+    useSubscriptions();
 
   const monthlyTotal = subscriptions.reduce((total, item) => {
     return (
@@ -19,10 +27,30 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>SubTrack</Text>
-      <Pressable onPress={logout}><Text style={styles.subtitle}>Çıkış yap</Text></Pressable>
-      <Pressable onPress={()=>Alert.alert("Hesabı sil","Tüm veriler silinecek.",[{text:"Vazgeç",style:"cancel"},{text:"Sil",style:"destructive",onPress:()=>deleteAccount().catch(e=>Alert.alert("Hata",String(e)))}])}><Text style={styles.subtitle}>Hesabı sil</Text></Pressable>
-      <Pressable onPress={()=>reload().catch(e=>Alert.alert("Hata",String(e)))}><Text style={styles.subtitle}>Yenile</Text></Pressable>
+      <Text style={styles.title}>Subviora</Text>
+      <Pressable onPress={logout}>
+        <Text style={styles.subtitle}>Çıkış yap</Text>
+      </Pressable>
+      <Pressable
+        onPress={() =>
+          Alert.alert("Hesabı sil", "Tüm veriler silinecek.", [
+            { text: "Vazgeç", style: "cancel" },
+            {
+              text: "Sil",
+              style: "destructive",
+              onPress: () =>
+                deleteAccount().catch((e) => Alert.alert("Hata", String(e))),
+            },
+          ])
+        }
+      >
+        <Text style={styles.subtitle}>Hesabı sil</Text>
+      </Pressable>
+      <Pressable
+        onPress={() => reload().catch((e) => Alert.alert("Hata", String(e)))}
+      >
+        <Text style={styles.subtitle}>Yenile</Text>
+      </Pressable>
 
       <Text style={styles.subtitle}>Aboneliklerini kontrol altına al.</Text>
 

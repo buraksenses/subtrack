@@ -1,3 +1,4 @@
+import { useState } from "react";
 import { BrandColors } from "@/constants/theme";
 import {
   Alert,
@@ -17,9 +18,11 @@ import { useSubscriptions } from "../context/SubscriptionContext";
 export default function HomeScreen() {
   const router = useRouter();
 
-  const { subscriptions, removeSubscription, logout, deleteAccount, reload } =
+  const { subscriptions, removeSubscription, reload } =
     useSubscriptions();
 
+  const [refreshing, setRefreshing] = useState(false);
+  const refresh = async () => { setRefreshing(true); try { await reload(); } catch(e) { Alert.alert("Hata", String(e)); } finally { setRefreshing(false); } };
   const monthlyTotal = subscriptions.reduce((total, item) => {
     return (
       total + (item.billingCycle === "monthly" ? item.amount : item.amount / 12)
@@ -28,33 +31,10 @@ export default function HomeScreen() {
 
   return (
     <SafeAreaView style={styles.container}>
-      <Text style={styles.title}>Subviora</Text>
-      <Text style={styles.eyebrow}>ABONELİK YÖNETİMİ</Text>
-      <Pressable onPress={logout}>
-        <Text style={styles.subtitle}>Çıkış yap</Text>
-      </Pressable>
-      <Pressable
-        onPress={() =>
-          Alert.alert("Hesabı sil", "Tüm veriler silinecek.", [
-            { text: "Vazgeç", style: "cancel" },
-            {
-              text: "Sil",
-              style: "destructive",
-              onPress: () =>
-                deleteAccount().catch((e) => Alert.alert("Hata", String(e))),
-            },
-          ])
-        }
-      >
-        <Text style={styles.subtitle}>Hesabı sil</Text>
-      </Pressable>
-      <Pressable
-        onPress={() => reload().catch((e) => Alert.alert("Hata", String(e)))}
-      >
-        <Text style={styles.subtitle}>Yenile</Text>
-      </Pressable>
-
-      <Text style={styles.subtitle}>Aboneliklerini kontrol altına al.</Text>
+      <View style={styles.header}>
+        <View style={{flex:1}}><Text style={styles.title}>Subviora</Text><Text style={styles.subtitle}>Aboneliklerin tek yerde.</Text></View>
+        <Pressable accessibilityRole="button" accessibilityLabel="Ayarlar" style={styles.settings} onPress={()=>router.push("/settings")}><Text style={styles.settingsText}>⚙</Text></Pressable>
+      </View>
 
       <View style={styles.summaryCard}>
         <Text style={styles.label}>Ortalama aylık harcama</Text>
@@ -68,12 +48,14 @@ export default function HomeScreen() {
 
       <FlatList
         data={subscriptions}
+        refreshing={refreshing}
+        onRefresh={refresh}
         keyExtractor={(item) => item.id}
         renderItem={({ item }) => (
           <SubscriptionCard subscription={item} onDelete={removeSubscription} />
         )}
         ListEmptyComponent={
-          <Text style={styles.emptyText}>Henüz aboneliğin bulunmuyor.</Text>
+          <View style={styles.empty}><Text style={styles.sectionTitle}>Henüz aboneliğin yok</Text><Text style={styles.emptyText}>İlk aboneliğini ekleyerek harcamalarını takip etmeye başla.</Text></View>
         }
         contentContainerStyle={{
           paddingBottom: 16,
@@ -83,6 +65,7 @@ export default function HomeScreen() {
 
       <Pressable
         style={styles.button}
+        accessibilityRole="button"
         onPress={() => router.push("/add-subscription")}
       >
         <Text style={styles.buttonText}>+ Abonelik Ekle</Text>
@@ -102,6 +85,10 @@ const styles = StyleSheet.create({
     fontWeight: "bold",
     color: BrandColors.white,
   },
+  header: {flexDirection:"row",alignItems:"center",gap:16},
+  settings:{width:48,height:48,borderRadius:16,backgroundColor:BrandColors.surface,alignItems:"center",justifyContent:"center"},
+  settingsText:{color:BrandColors.text,fontSize:25},
+  empty:{padding:24,backgroundColor:BrandColors.surface,borderRadius:20,alignItems:"center"},
   eyebrow: { color: BrandColors.secondary, fontSize: 11, fontWeight: "700", letterSpacing: 1.5, marginTop: 4 },
   subtitle: {
     color: BrandColors.textSecondary,
@@ -132,7 +119,7 @@ const styles = StyleSheet.create({
   emptyText: {
     color: BrandColors.textSecondary,
     textAlign: "center",
-    marginTop: 32,
+    marginTop: 0,
   },
   button: {
     backgroundColor: BrandColors.primary,

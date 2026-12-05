@@ -38,7 +38,7 @@ export default function SubscriptionCard({ subscription, onDelete }: Props) {
 
       <Text style={styles.amount}>₺{subscription.amount.toFixed(2)}</Text>
 
-      <Pressable onPress={handleDelete} style={styles.deleteButton}>
+      <Pressable accessibilityRole="button" accessibilityLabel={subscription.name+" aboneliğini sil"} onPress={handleDelete} style={styles.deleteButton}>
         <Text style={styles.deleteText}>Sil</Text>
       </Pressable>
     </View>
@@ -78,7 +78,7 @@ const styles = StyleSheet.create({
     fontWeight: "600",
   },
   deleteButton: {
-    padding: 8,
+    minWidth: 44, minHeight: 44, justifyContent:"center", alignItems:"center",
   },
   deleteText: {
     color: BrandColors.error,

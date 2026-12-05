@@ -1,8 +1,10 @@
+import DateField from "../components/subtrack/DateField";
 import { BrandColors } from "@/constants/theme";
 import { useState } from "react";
 
 import {
   Alert,
+  Keyboard,
   Pressable,
   ScrollView,
   StyleSheet,
@@ -46,6 +48,7 @@ export default function AddSubscriptionScreen() {
       return;
     }
 
+    Keyboard.dismiss();
     setSaving(true);
     try { await addSubscription({
       name: name.trim(),
@@ -61,6 +64,7 @@ export default function AddSubscriptionScreen() {
     <ScrollView
       contentContainerStyle={styles.container}
       keyboardShouldPersistTaps="handled"
+      keyboardDismissMode="on-drag"
       automaticallyAdjustKeyboardInsets
     >
       <Text style={styles.label}>Abonelik Adı</Text>
@@ -90,6 +94,9 @@ export default function AddSubscriptionScreen() {
         {(["monthly", "yearly"] as const).map((cycle) => (
           <Pressable
             key={cycle}
+            accessibilityRole="button"
+            accessibilityState={{selected:billingCycle===cycle}}
+            disabled={saving}
             onPress={() => setBillingCycle(cycle)}
             style={[
               styles.option,
@@ -105,15 +112,9 @@ export default function AddSubscriptionScreen() {
 
       <Text style={styles.label}>Sonraki Ödeme Tarihi</Text>
 
-      <TextInput
-        style={styles.input}
-        value={date}
-        onChangeText={setDate}
-        placeholder="2026-12-15"
-        placeholderTextColor={BrandColors.textSecondary}
-      />
+      <DateField value={date} onChange={setDate} disabled={saving} />
 
-      <Pressable style={styles.button} disabled={saving} onPress={handleSave}>
+      <Pressable style={[styles.button,saving&&{opacity:0.6}]} accessibilityRole="button" disabled={saving} onPress={handleSave}>
         <Text style={styles.buttonText}>{saving ? "Kaydediliyor..." : "Kaydet"}</Text>
       </Pressable>
     </ScrollView>

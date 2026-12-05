@@ -23,7 +23,7 @@ export default function AuthScreen() {
   const [register, setRegister] = useState(false);
   const [busy, setBusy] = useState(false);
   const submit = async () => {
-    if (busy) return;
+    if (busy || !email.trim() || !password) return;
     Keyboard.dismiss();
     setBusy(true);
     try {

@@ -3,7 +3,7 @@ name: Deploy SubTrack API
 on:
   push:
     branches:
-      - feature/initial-implementation
+      - main
     paths:
       - 'backend/**'
       - '.github/workflows/deploy-api.yml'
@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   build-and-deploy:
-    if: github.ref == 'refs/heads/feature/initial-implementation'
+    if: github.ref == 'refs/heads/main'
     runs-on: ubuntu-latest
     timeout-minutes: 30
     permissions:
@@ -62,8 +62,8 @@ jobs:
           docker run --rm --entrypoint sh "$IMAGE" -c 'test -r /app/certs/rds-global-bundle.pem'
           docker push "$IMAGE"
           echo "uri=$IMAGE" >> "$GITHUB_OUTPUT"
-
-      - name: Register task definition and deploy
+      - name: Register task definition
+        id: task
         env:
           IMAGE: ${{ steps.image.outputs.uri }}
         run: |
@@ -71,19 +71,114 @@ jobs:
           umask 077
           TASK_FILE=$(mktemp)
           trap 'rm -f "$TASK_FILE"' EXIT
-          CURRENT=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].taskDefinition' --output text)
-          aws ecs describe-task-definition --task-definition "$CURRENT" --query taskDefinition --output json |
+
+          CURRENT=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          aws ecs describe-task-definition \
+            --task-definition "$CURRENT" \
+            --query taskDefinition \
+            --output json |
             jq --arg image "$IMAGE" '
               del(.taskDefinitionArn,.revision,.status,.requiresAttributes,.compatibilities,.registeredAt,.registeredBy,.deregisteredAt)
               | if ([.containerDefinitions[] | select(.name == "subtrack-api")] | length) != 1 then error("Expected exactly one subtrack-api container") else . end
-              | .containerDefinitions |= map(if .name == "subtrack-api" then .image = $image else . end)
+              | .containerDefinitions |= map(
+                  if .name == "subtrack-api" then
+                    .image = $image
+                    | .environment = ((.environment // []) | map(select(.name != "Database__Initialize")))
+                  else . end
+                )
             ' > "$TASK_FILE"
-          NEW_TASK=$(aws ecs register-task-definition --cli-input-json "file://$TASK_FILE" --query 'taskDefinition.taskDefinitionArn' --output text)
-          aws ecs update-service --cluster "$ECS_CLUSTER" --service "$ECS_SERVICE" --task-definition "$NEW_TASK" --query 'service.serviceArn' --output text
-          aws ecs wait services-stable --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE"
-          ACTIVE=$(aws ecs describe-services --cluster "$ECS_CLUSTER" --services "$ECS_SERVICE" --query 'services[0].taskDefinition' --output text)
-          if [ "$ACTIVE" != "$NEW_TASK" ]; then
-            echo "Deployment did not retain the requested task definition (possible rollback)."
+
+          NEW_TASK=$(aws ecs register-task-definition \
+            --cli-input-json "file://$TASK_FILE" \
+            --query 'taskDefinition.taskDefinitionArn' \
+            --output text)
+
+          echo "arn=$NEW_TASK" >> "$GITHUB_OUTPUT"
+
+      - name: Run database migration
+        env:
+          TASK_DEFINITION: ${{ steps.task.outputs.arn }}
+        run: |
+          set -euo pipefail
+
+          NETWORK=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].networkConfiguration' \
+            --output json)
+
+          RESULT=$(aws ecs run-task \
+            --cluster "$ECS_CLUSTER" \
+            --task-definition "$TASK_DEFINITION" \
+            --launch-type FARGATE \
+            --count 1 \
+            --network-configuration "$NETWORK" \
+            --overrides '{"containerOverrides":[{"name":"subtrack-api","command":["--migrate"]}]}' \
+            --output json)
+
+          if [ "$(echo "$RESULT" | jq '.failures | length')" -ne 0 ]; then
+            echo "$RESULT" | jq '.failures'
             exit 1
           fi
+
+          TASK_ARN=$(echo "$RESULT" | jq -er '.tasks[0].taskArn')
+
+          echo "Migration task: $TASK_ARN"
+
+          aws ecs wait tasks-stopped \
+            --cluster "$ECS_CLUSTER" \
+            --tasks "$TASK_ARN"
+
+          EXIT_CODE=$(aws ecs describe-tasks \
+            --cluster "$ECS_CLUSTER" \
+            --tasks "$TASK_ARN" \
+            --query "tasks[0].containers[?name=='subtrack-api'].exitCode | [0]" \
+            --output text)
+
+          if [ "$EXIT_CODE" != "0" ]; then
+            echo "Database migration failed. Exit code: $EXIT_CODE"
+
+            aws ecs describe-tasks \
+              --cluster "$ECS_CLUSTER" \
+              --tasks "$TASK_ARN" \
+              --query 'tasks[0].{StoppedReason:stoppedReason,Containers:containers[].{Name:name,Reason:reason,ExitCode:exitCode}}'
+
+            exit 1
+          fi
+
+          echo "Database migration completed successfully."
+
+      - name: Deploy API
+        env:
+          NEW_TASK: ${{ steps.task.outputs.arn }}
+        run: |
+          set -euo pipefail
+
+          aws ecs update-service \
+            --cluster "$ECS_CLUSTER" \
+            --service "$ECS_SERVICE" \
+            --task-definition "$NEW_TASK" \
+            --query 'service.serviceArn' \
+            --output text
+
+          aws ecs wait services-stable \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE"
+
+          ACTIVE=$(aws ecs describe-services \
+            --cluster "$ECS_CLUSTER" \
+            --services "$ECS_SERVICE" \
+            --query 'services[0].taskDefinition' \
+            --output text)
+
+          if [ "$ACTIVE" != "$NEW_TASK" ]; then
+            echo "Deployment failed or rolled back."
+            exit 1
+          fi
+
           echo "Deployment stable: $NEW_TASK"

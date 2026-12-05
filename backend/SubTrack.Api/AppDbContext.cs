@@ -30,6 +30,7 @@ public sealed class Subscription
     public decimal Amount { get; set; }
     public BillingCycle BillingCycle { get; set; }
     public DateOnly NextPaymentDate { get; set; }
+    public string? Notes { get; set; }
 }
 public sealed record SubscriptionRequest(string Name, decimal Amount, BillingCycle BillingCycle, DateOnly NextPaymentDate);
 public sealed record SubscriptionResponse(Guid Id, string Name, decimal Amount, BillingCycle BillingCycle, DateOnly NextPaymentDate);

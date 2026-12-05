@@ -1,3 +1,4 @@
+import { BrandColors } from "@/constants/theme";
 import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import AuthScreen from "../components/subtrack/AuthScreen";
@@ -13,11 +14,11 @@ function AppStack() {
       <Stack
         screenOptions={{
           headerStyle: {
-            backgroundColor: "#0F172A",
+            backgroundColor: BrandColors.background,
           },
-          headerTintColor: "#FFFFFF",
+          headerTintColor: BrandColors.white,
           contentStyle: {
-            backgroundColor: "#0F172A",
+            backgroundColor: BrandColors.background,
           },
         }}
       >

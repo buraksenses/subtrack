@@ -1,3 +1,4 @@
+import { BrandColors } from "@/constants/theme";
 import { useState } from "react";
 
 import {
@@ -69,7 +70,7 @@ export default function AddSubscriptionScreen() {
         value={name}
         onChangeText={setName}
         placeholder="Netflix"
-        placeholderTextColor="#64748B"
+        placeholderTextColor={BrandColors.textSecondary}
       />
 
       <Text style={styles.label}>Tutar (TL)</Text>
@@ -80,7 +81,7 @@ export default function AddSubscriptionScreen() {
         onChangeText={setAmount}
         keyboardType="decimal-pad"
         placeholder="299,99"
-        placeholderTextColor="#64748B"
+        placeholderTextColor={BrandColors.textSecondary}
       />
 
       <Text style={styles.label}>Ödeme Periyodu</Text>
@@ -109,11 +110,11 @@ export default function AddSubscriptionScreen() {
         value={date}
         onChangeText={setDate}
         placeholder="2026-12-15"
-        placeholderTextColor="#64748B"
+        placeholderTextColor={BrandColors.textSecondary}
       />
 
       <Pressable style={styles.button} disabled={saving} onPress={handleSave}>
-        <Text style={styles.buttonText}>Kaydet</Text>
+        <Text style={styles.buttonText}>{saving ? "Kaydediliyor..." : "Kaydet"}</Text>
       </Pressable>
     </ScrollView>
   );
@@ -122,21 +123,23 @@ export default function AddSubscriptionScreen() {
 const styles = StyleSheet.create({
   container: {
     padding: 24,
-    backgroundColor: "#0F172A",
+    backgroundColor: BrandColors.background,
     flexGrow: 1,
   },
   label: {
-    color: "#94A3B8",
+    color: BrandColors.textSecondary,
     fontSize: 15,
     marginBottom: 8,
   },
   input: {
-    backgroundColor: "#1E293B",
-    color: "#FFFFFF",
+    backgroundColor: BrandColors.surface,
+    color: BrandColors.white,
     padding: 16,
     borderRadius: 12,
     fontSize: 16,
     marginBottom: 24,
+    borderWidth: 1,
+    borderColor: BrandColors.border,
   },
   options: {
     flexDirection: "row",
@@ -145,26 +148,26 @@ const styles = StyleSheet.create({
   },
   option: {
     flex: 1,
-    backgroundColor: "#1E293B",
+    backgroundColor: BrandColors.surface,
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
   },
   selectedOption: {
-    backgroundColor: "#6366F1",
+    backgroundColor: BrandColors.primary,
   },
   optionText: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
   },
   button: {
-    backgroundColor: "#6366F1",
+    backgroundColor: BrandColors.primary,
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
     marginTop: 12,
   },
   buttonText: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontSize: 16,
     fontWeight: "600",
   },

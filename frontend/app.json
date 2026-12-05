@@ -8,7 +8,7 @@
     "scheme": "subtrack",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/expo.icon",
+      "icon": "./assets/images/subviora-icon.png",
       "bundleIdentifier": "xyz.subtrackdemo.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false
@@ -30,12 +30,12 @@
     "plugins": [
       "expo-router",
       [
-  	"expo-splash-screen",
-  	{
-    	"backgroundColor": "#4F46E5",
-    	"image": "./assets/images/subviora-splash.png",
-    	"imageWidth": 200
-  	}
+        "expo-splash-screen",
+        {
+          "backgroundColor": "#4F46E5",
+          "image": "./assets/images/subviora-icon.png",
+          "imageWidth": 160
+        }
       ]
     ],
     "experiments": {

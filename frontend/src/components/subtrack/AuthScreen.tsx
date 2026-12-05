@@ -1,3 +1,4 @@
+import { BrandColors } from "@/constants/theme";
 import { useState } from "react";
 import {
   Alert,
@@ -30,7 +31,7 @@ export default function AuthScreen() {
     }
   };
   return (
-    <SafeAreaView style={{ flex: 1, backgroundColor: "#0F172A" }}>
+    <SafeAreaView style={{ flex: 1, backgroundColor: BrandColors.background }}>
       <ScrollView
         contentContainerStyle={s.container}
         automaticallyAdjustKeyboardInsets={Platform.OS === "ios"}
@@ -38,11 +39,12 @@ export default function AuthScreen() {
         keyboardShouldPersistTaps="handled"
       >
         <Text style={s.title}>Subviora</Text>
+        <Text style={s.tagline}>Aboneliklerin kontrol altında.</Text>
         <Text style={s.text}>{register ? "Hesap oluştur" : "Giriş yap"}</Text>
         <TextInput
           style={s.input}
           placeholder="E-posta"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={BrandColors.textSecondary}
           autoCapitalize="none"
           keyboardType="email-address"
           value={email}
@@ -51,7 +53,7 @@ export default function AuthScreen() {
         <TextInput
           style={s.input}
           placeholder="Şifre"
-          placeholderTextColor="#94A3B8"
+          placeholderTextColor={BrandColors.textSecondary}
           secureTextEntry
           returnKeyType="done"
           onSubmitEditing={Keyboard.dismiss}
@@ -81,18 +83,21 @@ const s = StyleSheet.create({
     justifyContent: "center",
     padding: 24,
     gap: 16,
-    backgroundColor: "#0F172A",
+    backgroundColor: BrandColors.background,
   },
-  title: { fontSize: 36, fontWeight: "bold", color: "white" },
-  text: { color: "white", fontSize: 16 },
+  title: { fontSize: 36, fontWeight: "bold", color: BrandColors.white },
+  tagline: { color: BrandColors.textSecondary, fontSize: 16, marginBottom: 12 },
+  text: { color: BrandColors.white, fontSize: 16 },
   input: {
-    backgroundColor: "#1E293B",
-    color: "white",
+    backgroundColor: BrandColors.surface,
+    color: BrandColors.white,
     padding: 16,
-    borderRadius: 12,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: BrandColors.border,
   },
   button: {
-    backgroundColor: "#6366F1",
+    backgroundColor: BrandColors.primary,
     padding: 16,
     borderRadius: 12,
     alignItems: "center",

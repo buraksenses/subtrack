@@ -1,3 +1,4 @@
+import { BrandColors } from "@/constants/theme";
 import {
   Alert,
   FlatList,
@@ -28,6 +29,7 @@ export default function HomeScreen() {
   return (
     <SafeAreaView style={styles.container}>
       <Text style={styles.title}>Subviora</Text>
+      <Text style={styles.eyebrow}>ABONELİK YÖNETİMİ</Text>
       <Pressable onPress={logout}>
         <Text style={styles.subtitle}>Çıkış yap</Text>
       </Pressable>
@@ -93,52 +95,53 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     padding: 24,
-    backgroundColor: "#0F172A",
+    backgroundColor: BrandColors.background,
   },
   title: {
     fontSize: 32,
     fontWeight: "bold",
-    color: "#FFFFFF",
+    color: BrandColors.white,
   },
+  eyebrow: { color: BrandColors.secondary, fontSize: 11, fontWeight: "700", letterSpacing: 1.5, marginTop: 4 },
   subtitle: {
-    color: "#94A3B8",
+    color: BrandColors.textSecondary,
     marginTop: 8,
   },
   summaryCard: {
-    backgroundColor: "#6366F1",
+    backgroundColor: BrandColors.primary,
     padding: 24,
     borderRadius: 20,
     marginVertical: 24,
   },
   label: {
-    color: "#E0E7FF",
+    color: BrandColors.primaryText,
     fontSize: 14,
   },
   total: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontSize: 36,
     fontWeight: "bold",
     marginVertical: 12,
   },
   sectionTitle: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontSize: 20,
     fontWeight: "600",
     marginBottom: 16,
   },
   emptyText: {
-    color: "#94A3B8",
+    color: BrandColors.textSecondary,
     textAlign: "center",
     marginTop: 32,
   },
   button: {
-    backgroundColor: "#6366F1",
+    backgroundColor: BrandColors.primary,
     padding: 16,
     borderRadius: 12,
     alignItems: "center",
   },
   buttonText: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontWeight: "600",
     fontSize: 16,
   },

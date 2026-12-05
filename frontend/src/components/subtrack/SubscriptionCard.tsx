@@ -1,3 +1,4 @@
+import { BrandColors } from "@/constants/theme";
 import { Alert, Pressable, StyleSheet, Text, View } from "react-native";
 
 import { Subscription } from "../../models/Subscription";
@@ -24,6 +25,7 @@ export default function SubscriptionCard({ subscription, onDelete }: Props) {
 
   return (
     <View style={styles.card}>
+      <View style={styles.avatar}><Text style={styles.avatarText}>{subscription.name.trim().slice(0, 1).toLocaleUpperCase("tr-TR")}</Text></View>
       <View style={styles.info}>
         <Text style={styles.name}>{subscription.name}</Text>
 
@@ -45,29 +47,33 @@ export default function SubscriptionCard({ subscription, onDelete }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: "#1E293B",
+    backgroundColor: BrandColors.surface,
     padding: 16,
     borderRadius: 12,
     flexDirection: "row",
     alignItems: "center",
     marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BrandColors.border,
     gap: 12,
   },
+  avatar: { width: 40, height: 40, borderRadius: 12, backgroundColor: BrandColors.primary, alignItems: "center", justifyContent: "center" },
+  avatarText: { color: BrandColors.white, fontSize: 18, fontWeight: "700" },
   info: {
     flex: 1,
   },
   name: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontSize: 17,
     fontWeight: "600",
   },
   description: {
-    color: "#94A3B8",
+    color: BrandColors.textSecondary,
     fontSize: 12,
     marginTop: 6,
   },
   amount: {
-    color: "#FFFFFF",
+    color: BrandColors.white,
     fontSize: 15,
     fontWeight: "600",
   },
@@ -75,6 +81,6 @@ const styles = StyleSheet.create({
     padding: 8,
   },
   deleteText: {
-    color: "#F87171",
+    color: BrandColors.error,
   },
 });

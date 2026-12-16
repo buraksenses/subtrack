@@ -22,3 +22,11 @@ jobs:
         with:
           dotnet-version: '10.0.x'
       - run: dotnet test backend/SubTrack.Api.Tests/SubTrack.Api.Tests.csproj --configuration Release
+      - name: Build deployment image and check patched runtime
+        run: |
+          set -euo pipefail
+          docker build --pull --platform linux/amd64 -t subtrack-api-ci -f backend/Dockerfile backend
+          RUNTIMES=$(docker run --rm --entrypoint dotnet subtrack-api-ci --list-runtimes)
+          echo "$RUNTIMES"
+          grep -q '^Microsoft.AspNetCore.App 10\.0\.16 ' <<< "$RUNTIMES"
+          grep -q '^Microsoft.NETCore.App 10\.0\.16 ' <<< "$RUNTIMES"

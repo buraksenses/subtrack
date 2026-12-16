@@ -2,6 +2,7 @@ using System.Net;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.HttpOverrides;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.RateLimiting;
 
 namespace SubTrack.Api;
 
@@ -80,7 +81,7 @@ internal static class AuthProtectionPolicy
         options.KnownIPNetworks.Clear();
         foreach (var entry in entries)
         {
-            if (!IPNetwork.TryParse(entry, out var network) || network.PrefixLength == 0)
+            if (!System.Net.IPNetwork.TryParse(entry, out var network) || network.PrefixLength == 0)
                 throw new InvalidOperationException("Invalid or overly broad trusted proxy network.");
             options.KnownIPNetworks.Add(network);
         }

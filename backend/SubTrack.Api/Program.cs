@@ -40,6 +40,7 @@ builder.Services.AddIdentityCore<IdentityUser>()
     .AddEntityFrameworkStores<AppDbContext>()
     .AddApiEndpoints();
 builder.Services.AddPasswordHashingPolicy();
+builder.Services.AddAuthProtection(builder.Configuration, builder.Environment.IsProduction());
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(
     new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, false)));
 builder.Services.AddProblemDetails();
@@ -48,10 +49,15 @@ var app = builder.Build();
 if (requireKms && string.IsNullOrWhiteSpace(kmsKeyArn))
     throw new InvalidOperationException("DataProtection:KmsKeyArn is required in production.");
 app.UseExceptionHandler();
+app.UseForwardedHeaders();
+app.UseRouting();
+app.UseRateLimiter();
 app.UseAuthentication();
 app.UseAuthorization();
 app.MapHealthChecks("/health");
-app.MapGroup("/api/auth").MapIdentityApi<IdentityUser>();
+app.MapGroup("/api/auth")
+    .WithMetadata(AuthProtectionPolicy.Marker)
+    .MapIdentityApi<IdentityUser>();
 app.MapSubscriptionEndpoints();
 if (args.Contains("--migrate"))
 {

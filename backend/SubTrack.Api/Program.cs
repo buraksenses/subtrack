@@ -39,6 +39,7 @@ builder.Services.AddAuthorization();
 builder.Services.AddIdentityCore<IdentityUser>()
     .AddEntityFrameworkStores<AppDbContext>()
     .AddApiEndpoints();
+builder.Services.AddPasswordHashingPolicy();
 builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(
     new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, false)));
 builder.Services.AddProblemDetails();

@@ -19,6 +19,7 @@ services:
     ports:
       - "8080:8080"
     environment:
+      ASPNETCORE_ENVIRONMENT: Development
       ConnectionStrings__DefaultConnection: Host=db;Database=subtrack;Username=subtrack;Password=local-development-only
     depends_on:
       db:

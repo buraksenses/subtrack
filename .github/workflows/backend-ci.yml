@@ -16,6 +16,22 @@ jobs:
   test:
     runs-on: ubuntu-latest
     timeout-minutes: 10
+    services:
+      postgres:
+        image: postgres:17
+        env:
+          POSTGRES_DB: subtrack_session_tests
+          POSTGRES_USER: subtrack
+          POSTGRES_PASSWORD: ci-test-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U subtrack -d subtrack_session_tests"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
+    env:
+      SUBTRACK_SESSION_TEST_DB: "Host=127.0.0.1;Port=5432;Database=subtrack_session_tests;Username=subtrack;Password=ci-test-only"
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-dotnet@v4

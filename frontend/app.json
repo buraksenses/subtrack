@@ -4,11 +4,11 @@
     "slug": "SubTrack",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/images/subviora-icon.png",
+    "icon": "./assets/images/subviora-app-icon.png",
     "scheme": "subtrack",
     "userInterfaceStyle": "automatic",
     "ios": {
-      "icon": "./assets/images/subviora-icon.png",
+      "icon": "./assets/images/subviora-app-icon.png",
       "bundleIdentifier": "xyz.subtrackdemo.app",
       "infoPlist": {
         "ITSAppUsesNonExemptEncryption": false

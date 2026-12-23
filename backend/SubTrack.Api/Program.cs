@@ -34,7 +34,7 @@ if (!string.IsNullOrWhiteSpace(kmsKeyArn))
     builder.Services.AddOptions<KeyManagementOptions>().Configure<KmsXmlCipher>((options, cipher) =>
         options.XmlEncryptor = new KmsXmlEncryptor(cipher));
 }
-builder.Services.AddAuthentication(IdentityConstants.BearerScheme).AddBearerToken(IdentityConstants.BearerScheme);
+builder.Services.AddSessionAuth();
 builder.Services.AddAuthorization();
 builder.Services.AddIdentityCore<IdentityUser>()
     .AddEntityFrameworkStores<AppDbContext>()
@@ -57,7 +57,7 @@ app.UseAuthorization();
 app.MapHealthChecks("/health");
 app.MapGroup("/api/auth")
     .WithMetadata(AuthProtectionPolicy.Marker)
-    .MapIdentityApi<IdentityUser>();
+    .MapSessionAuth();
 app.MapSubscriptionEndpoints();
 if (args.Contains("--migrate"))
 {

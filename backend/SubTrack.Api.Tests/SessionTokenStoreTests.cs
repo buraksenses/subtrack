@@ -1,3 +1,10 @@
+using System.Net;
+using System.Net.Http.Headers;
+using System.Net.Http.Json;
+using Microsoft.AspNetCore.Builder;
+using Microsoft.AspNetCore.Hosting;
+using Microsoft.AspNetCore.DataProtection;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
@@ -170,5 +177,95 @@ public sealed class SessionTokenStoreTests
         Assert.False(await Store(db).IsActiveAsync(first.SessionId, id));
         Assert.True(await Store(db).IsActiveAsync(other.SessionId, id));
         Assert.Equal(RotationStatus.Invalid, (await Store(db).RotateAsync(first.RefreshToken)).Status);
+    }
+
+    [Fact(Skip = "Set SUBTRACK_SESSION_TEST_DB for real PostgreSQL tests.", SkipUnless = nameof(HasDatabase))]
+    public async Task RealHttpLoginRefreshReplayAndLogoutEnforceSessionBoundAccess()
+    {
+        // Open enforces the dedicated test database restriction before hosting HTTP.
+        await using var db = Open();
+        await db.Database.MigrateAsync();
+        var builder = WebApplication.CreateBuilder();
+        builder.WebHost.UseUrls("http://127.0.0.1:0");
+        builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(db.Database.GetConnectionString()));
+        builder.Services.AddDataProtection().UseEphemeralDataProtectionProvider();
+        builder.Services.AddSessionAuth();
+        builder.Services.AddAuthorization();
+        builder.Services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppDbContext>().AddApiEndpoints();
+        builder.Services.AddPasswordHashingPolicy();
+        await using var app = builder.Build();
+        app.UseAuthentication();
+        app.UseAuthorization();
+        app.MapGroup("/api/auth").MapSessionAuth();
+        app.MapSubscriptionEndpoints();
+        await app.StartAsync();
+        using var client = new HttpClient { BaseAddress = new Uri(app.Urls.Single()) };
+        var email = Guid.NewGuid().ToString("N") + "@example.com";
+        const string password = "Test-Password123!";
+        var credentials = new { email, password };
+
+        using var registration = await client.PostAsJsonAsync("/api/auth/register", credentials);
+        Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
+
+        async Task<SessionTokenResponse> Login()
+        {
+            using var response = await client.PostAsJsonAsync("/api/auth/login", credentials);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            var token = await response.Content.ReadFromJsonAsync<SessionTokenResponse>();
+            Assert.NotNull(token);
+            Assert.Equal("Bearer", token.TokenType);
+            Assert.InRange(token.ExpiresIn, 1, 900);
+            Assert.Equal(64, token.RefreshToken.Length);
+            return token;
+        }
+        async Task<HttpStatusCode> Call(HttpMethod method, string path, string access)
+        {
+            using var request = new HttpRequestMessage(method, path);
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+            using var response = await client.SendAsync(request);
+            return response.StatusCode;
+        }
+        Task<HttpResponseMessage> Refresh(string refreshToken) =>
+            client.PostAsJsonAsync("/api/auth/refresh", new { refreshToken });
+
+        var first = await Login();
+        var other = await Login();
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", first.AccessToken));
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/auth/sessions", first.AccessToken));
+
+        using var rotated = await Refresh(first.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, rotated.StatusCode);
+        Assert.True(rotated.Headers.CacheControl?.NoStore);
+        var next = await rotated.Content.ReadFromJsonAsync<SessionTokenResponse>();
+        Assert.NotNull(next);
+        Assert.NotEqual(first.RefreshToken, next.RefreshToken);
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", next.AccessToken));
+
+        using var replay = await Refresh(first.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, replay.StatusCode);
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", first.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", next.AccessToken));
+        using var revoked = await Refresh(next.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, revoked.StatusCode);
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", other.AccessToken));
+
+        Assert.Equal(HttpStatusCode.NoContent, await Call(HttpMethod.Post, "/api/auth/logout", other.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", other.AccessToken));
+        using var loggedOut = await Refresh(other.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, loggedOut.StatusCode);
+
+        var a = await Login();
+        var b = await Login();
+        Assert.Equal(HttpStatusCode.NoContent, await Call(HttpMethod.Post, "/api/auth/logout-all", a.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", a.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", b.AccessToken));
+        using var allOut = await Refresh(b.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, allOut.StatusCode);
+        var newSession = await Login();
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", newSession.AccessToken));
+        using var invalid = await Refresh("not-a-session-token");
+        Assert.Equal(HttpStatusCode.Unauthorized, invalid.StatusCode);
+        await app.StopAsync();
     }
 }

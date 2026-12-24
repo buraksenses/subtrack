@@ -14,6 +14,7 @@ using Xunit;
 
 namespace SubTrack.Api.Tests;
 
+[Collection("Session PostgreSQL")]
 public sealed class SessionTokenStoreTests
 {
     private const string DbVariable = "SUBTRACK_SESSION_TEST_DB";
@@ -24,7 +25,7 @@ public sealed class SessionTokenStoreTests
         public override DateTimeOffset GetUtcNow() => now;
     }
 
-    private static AppDbContext Open(params IInterceptor[] interceptors)
+    internal static AppDbContext Open(params IInterceptor[] interceptors)
     {
         var connection = new NpgsqlConnectionStringBuilder(
             Environment.GetEnvironmentVariable(DbVariable) ?? throw new InvalidOperationException("Missing test database."));

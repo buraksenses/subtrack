@@ -19,6 +19,7 @@ public sealed class AppDbContext(DbContextOptions<AppDbContext> options)
             e.ToTable("auth_sessions");
             e.HasKey(x => x.Id);
             e.Property(x => x.SecurityStamp).IsRequired();
+            e.Property(x => x.ClientLabel).HasMaxLength(80);
             e.HasIndex(x => x.UserId);
             e.HasIndex(x => x.ExpiresAt);
             e.HasOne<IdentityUser>().WithMany().HasForeignKey(x => x.UserId).OnDelete(DeleteBehavior.Cascade);

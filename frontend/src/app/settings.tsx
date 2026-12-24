@@ -1,4 +1,5 @@
 import { useState } from "react";
+import { useRouter } from "expo-router";
 import { Alert, Pressable, StyleSheet, Text, View, ScrollView } from "react-native";
 import { BrandColors as C } from "@/constants/theme";
 import { SessionEndedError, SessionStorageError } from "../services/sessionClient";
@@ -6,6 +7,7 @@ import { useSubscriptions } from "../context/SubscriptionContext";
 
 export default function SettingsScreen() {
   const { logout, logoutAll, deleteAccount } = useSubscriptions();
+  const router = useRouter();
   const [busy, setBusy] = useState<"logout" | "all" | "delete" | null>(null);
 
   const signOut = (all: boolean) => Alert.alert(
@@ -41,6 +43,10 @@ export default function SettingsScreen() {
     <ScrollView contentContainerStyle={s.container}>
       <Text style={s.heading}>Oturum</Text>
       <View style={s.card}>
+        <Pressable accessibilityRole="button" disabled={busy !== null} style={s.row} onPress={() => router.push("/sessions")}>
+          <Text style={s.text}>Aktif oturumlar</Text><Text style={s.text}>›</Text>
+        </Pressable>
+        <View style={s.divider} />
         <Pressable accessibilityRole="button" disabled={busy !== null} style={s.row} onPress={() => signOut(false)}>
           <Text style={s.text}>{busy === "logout" ? "Çıkış yapılıyor..." : "Bu cihazdan çıkış yap"}</Text><Text style={s.text}>›</Text>
         </Pressable>

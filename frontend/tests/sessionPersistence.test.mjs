@@ -221,3 +221,21 @@ test("remote logout failure still removes persisted token", async () => {
   assert.equal(await store.read(), null);
   assert.equal(client.capture(), null);
 });
+
+test("remote session management sends the current AT and preserves local RT on 404", async () => {
+  const store = createMemoryStore(), calls = [];
+  const client = new SessionClient(async (path, method, body, token) => {
+    calls.push({ path, method, token });
+    if (path === "/auth/sessions") return [{ id: "other", isCurrent: false }];
+    if (path.endsWith("/foreign")) throw new ApiError(404, "Not Found");
+  }, () => assert.fail("current session must remain active"), Date.now, store);
+  await client.start(tokens(1));
+  const scope = client.capture();
+  assert.deepEqual(await client.request("/auth/sessions"), [{ id: "other", isCurrent: false }]);
+  await client.request("/auth/sessions/other", "DELETE");
+  await assert.rejects(client.request("/auth/sessions/foreign", "DELETE"), e => e.status === 404);
+  assert.equal(calls.length, 3);
+  assert.ok(calls.every(call => call.token === "AT1"));
+  assert.equal(client.capture(), scope);
+  assert.equal(await store.read(), "RT1");
+});

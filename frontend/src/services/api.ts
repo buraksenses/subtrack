@@ -3,14 +3,14 @@ import { ApiError } from "./sessionClient";
 const base = process.env.EXPO_PUBLIC_API_URL;
 const timeoutMs = 15000;
 
-export async function api<T>(path: string, method = "GET", body?: unknown, token?: string): Promise<T> {
+export async function api<T>(path: string, method = "GET", body?: unknown, token?: string, extraHeaders?: Record<string, string>): Promise<T> {
   if (!base) throw new Error("EXPO_PUBLIC_API_URL is missing");
   const controller = new AbortController();
   const timer = setTimeout(() => controller.abort(), timeoutMs);
   try {
     const response = await fetch(base.replace(/\/$/, "") + path, {
       method, signal: controller.signal,
-      headers: { "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
+      headers: { ...extraHeaders, "Content-Type": "application/json", ...(token ? { Authorization: "Bearer " + token } : {}) },
       ...(body === undefined ? {} : { body: JSON.stringify(body) }),
     });
     const raw = await response.text();

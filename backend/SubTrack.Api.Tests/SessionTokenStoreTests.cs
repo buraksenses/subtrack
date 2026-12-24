@@ -58,6 +58,19 @@ public sealed class SessionTokenStoreTests
         Assert.False(db.Database.HasPendingModelChanges());
     }
 
+    [Theory]
+    [InlineData("iOS - iPhone 16", "iOS - iPhone 16")]
+    [InlineData("  Android - Pixel 9  ", "Android - Pixel 9")]
+    [InlineData("device\nInjected", null)]
+    [InlineData("<script>", null)]
+    [InlineData("", null)]
+    [InlineData(null, null)]
+    public void ClientLabelIsBoundedAndDisplayOnly(string? input, string? expected)
+    {
+        Assert.Equal(expected, SessionTokenStore.NormalizeClientLabel(input));
+        Assert.Null(SessionTokenStore.NormalizeClientLabel(new string('x', 81)));
+    }
+
     [Fact]
     public void SecretsAreRandomAndOnlyHashIsPersistedByStore()
     {
@@ -207,9 +220,14 @@ public sealed class SessionTokenStoreTests
         using var registration = await client.PostAsJsonAsync("/api/auth/register", credentials);
         Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
 
-        async Task<SessionTokenResponse> Login()
+        async Task<SessionTokenResponse> Login(string? loginEmail = null, string? label = null)
         {
-            using var response = await client.PostAsJsonAsync("/api/auth/login", credentials);
+            using var request = new HttpRequestMessage(HttpMethod.Post, "/api/auth/login")
+            {
+                Content = JsonContent.Create(new { email = loginEmail ?? email, password })
+            };
+            if (label is not null) request.Headers.Add("X-Subviora-Device", label);
+            using var response = await client.SendAsync(request);
             Assert.Equal(HttpStatusCode.OK, response.StatusCode);
             Assert.True(response.Headers.CacheControl?.NoStore);
             var token = await response.Content.ReadFromJsonAsync<SessionTokenResponse>();
@@ -229,8 +247,42 @@ public sealed class SessionTokenStoreTests
         Task<HttpResponseMessage> Refresh(string refreshToken) =>
             client.PostAsJsonAsync("/api/auth/refresh", new { refreshToken });
 
-        var first = await Login();
+        async Task<List<SessionSummary>> List(string access)
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, "/api/auth/sessions");
+            request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", access);
+            using var response = await client.SendAsync(request);
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            Assert.True(response.Headers.CacheControl?.NoStore);
+            return (await response.Content.ReadFromJsonAsync<List<SessionSummary>>())!;
+        }
+
+        var first = await Login(label: "iOS - iPhone 16");
         var other = await Login();
+        var remote = await Login(label: "Android - Pixel 9");
+        var sessions = await List(first.AccessToken);
+        Assert.Equal(3, sessions.Count);
+        var current = Assert.Single(sessions, s => s.IsCurrent);
+        Assert.Equal("iOS - iPhone 16", current.ClientLabel);
+        Assert.Equal(current.CreatedAt, current.LastRenewedAt);
+        var remoteInfo = Assert.Single(sessions, s => s.ClientLabel == "Android - Pixel 9");
+        Assert.False(remoteInfo.IsCurrent);
+
+        var anotherEmail = Guid.NewGuid().ToString("N") + "@example.com";
+        using var secondRegistration = await client.PostAsJsonAsync("/api/auth/register", new { email = anotherEmail, password });
+        Assert.Equal(HttpStatusCode.OK, secondRegistration.StatusCode);
+        var foreign = await Login(anotherEmail, "Web");
+        var foreignSession = Assert.Single(await List(foreign.AccessToken));
+        Assert.DoesNotContain(await List(first.AccessToken), s => s.Id == foreignSession.Id);
+        Assert.Equal(HttpStatusCode.NotFound, await Call(HttpMethod.Delete, "/api/auth/sessions/" + foreignSession.Id, first.AccessToken));
+        Assert.Equal(HttpStatusCode.NotFound, await Call(HttpMethod.Delete, "/api/auth/sessions/" + Guid.NewGuid(), first.AccessToken));
+        Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", foreign.AccessToken));
+
+        Assert.Equal(HttpStatusCode.NoContent, await Call(HttpMethod.Delete, "/api/auth/sessions/" + remoteInfo.Id, first.AccessToken));
+        Assert.Equal(HttpStatusCode.Unauthorized, await Call(HttpMethod.Get, "/api/subscriptions", remote.AccessToken));
+        using var remoteRefresh = await Refresh(remote.RefreshToken);
+        Assert.Equal(HttpStatusCode.Unauthorized, remoteRefresh.StatusCode);
+        Assert.DoesNotContain(await List(first.AccessToken), s => s.Id == remoteInfo.Id);
         Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", first.AccessToken));
         Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/auth/sessions", first.AccessToken));
 
@@ -240,6 +292,10 @@ public sealed class SessionTokenStoreTests
         var next = await rotated.Content.ReadFromJsonAsync<SessionTokenResponse>();
         Assert.NotNull(next);
         Assert.NotEqual(first.RefreshToken, next.RefreshToken);
+        var renewed = Assert.Single(await List(next.AccessToken), s => s.IsCurrent);
+        Assert.Equal(current.Id, renewed.Id);
+        Assert.Equal(current.ClientLabel, renewed.ClientLabel);
+        Assert.True(renewed.LastRenewedAt > current.LastRenewedAt);
         Assert.Equal(HttpStatusCode.OK, await Call(HttpMethod.Get, "/api/subscriptions", next.AccessToken));
 
         using var replay = await Refresh(first.RefreshToken);

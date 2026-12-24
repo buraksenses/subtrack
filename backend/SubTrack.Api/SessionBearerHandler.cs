@@ -80,7 +80,9 @@ internal sealed class SessionBearerHandler(
         var stamp = user.FindFirstValue(identityOptions.Value.ClaimsIdentity.SecurityStampClaimType);
         if (string.IsNullOrEmpty(userId) || string.IsNullOrEmpty(stamp))
             throw new InvalidOperationException("Identity principal is missing required claims.");
-        var session = await store.StartAsync(userId, stamp, Context.RequestAborted);
+        var labels = Request.Headers["X-Subviora-Device"];
+        var session = await store.StartAsync(userId, stamp, Context.RequestAborted,
+            labels.Count == 1 ? labels[0] : null);
         SessionAccessTokens.NoStore(Response);
         await Response.WriteAsJsonAsync(tokens.Issue(user, session), Context.RequestAborted);
     }

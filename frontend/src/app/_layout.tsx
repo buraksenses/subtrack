@@ -35,6 +35,7 @@ function AppStack() {
           />
 
           <Stack.Screen name="settings" options={{ title: "Ayarlar" }} />
+          <Stack.Screen name="sessions" options={{ title: "Aktif oturumlar" }} />
           <Stack.Screen
             name="add-subscription"
             options={{

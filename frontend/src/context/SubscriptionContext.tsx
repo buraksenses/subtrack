@@ -1,6 +1,8 @@
 import { createContext, useCallback, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { api } from "../services/api";
+import { getClientLabel } from "../services/clientLabel";
+import type { ActiveSession } from "../models/ActiveSession";
 import { isDefinitelyOffline } from "../services/network";
 import { createRefreshStore } from "../services/refreshStore";
 import { ApiError, SessionClient, SessionEndedError, SessionStorageError, type Tokens } from "../services/sessionClient";
@@ -16,6 +18,8 @@ interface State {
   restoreSession: () => Promise<void>;
   forgetSession: () => Promise<void>;
   login: (email: string, password: string, register: boolean) => Promise<void>;
+  listSessions: () => Promise<ActiveSession[]>;
+  revokeSession: (id: string) => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
   deleteAccount: () => Promise<void>;
@@ -103,7 +107,8 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     loginPending.current = true;
     try {
       if (register) await api("/auth/register", "POST", { email, password });
-      const tokens = await api<Tokens>("/auth/login", "POST", { email, password });
+      const tokens = await api<Tokens>("/auth/login", "POST", { email, password }, undefined,
+        { "X-Subviora-Device": getClientLabel() });
       setSessionNotice(null);
       await client.start(tokens);
       const scope = client.capture();
@@ -121,6 +126,19 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       loginPending.current = false;
     }
   };
+
+  const listSessions = useCallback(async () => {
+    const scope = client.capture();
+    const rows = await client.request<ActiveSession[]>("/auth/sessions");
+    if (!client.isCurrent(scope)) throw new SessionEndedError("Oturum değişti.");
+    return rows;
+  }, [client]);
+
+  const revokeSession = useCallback(async (id: string) => {
+    const scope = client.capture();
+    await client.request("/auth/sessions/" + encodeURIComponent(id), "DELETE");
+    if (!client.isCurrent(scope)) throw new SessionEndedError("Oturum değişti.");
+  }, [client]);
 
   const addSubscription = async (data: CreateSubscription) => {
     const scope = client.capture();
@@ -148,7 +166,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   return (
     <Context.Provider value={{
       status, signedIn: status === "authenticated", sessionNotice, subscriptions,
-      restoreSession, forgetSession, login,
+      restoreSession, forgetSession, login, listSessions, revokeSession,
       logout: () => client.logout(), logoutAll: () => client.logout(true),
       deleteAccount, reload, addSubscription, removeSubscription,
     }}>

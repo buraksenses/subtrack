@@ -87,7 +87,9 @@ internal static class SessionAuthEndpoints
                               where s.UserId == userId && s.RevokedAt == null && s.ExpiresAt > now &&
                                     s.SecurityStamp == u.SecurityStamp
                               orderby s.CreatedAt descending
-                              select new { s.Id, s.CreatedAt, s.ExpiresAt, IsCurrent = s.Id == current })
+                              select new SessionSummary(s.Id, s.CreatedAt, s.ExpiresAt, s.Id == current, s.ClientLabel,
+                                  db.SessionRefreshTokens.Where(t => t.SessionId == s.Id && t.UsedAt == null)
+                                      .Select(t => (DateTimeOffset?)t.CreatedAt).FirstOrDefault() ?? s.CreatedAt))
             .ToListAsync(ct);
         return Results.Ok(sessions);
     }

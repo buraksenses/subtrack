@@ -1,6 +1,7 @@
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View, ScrollView } from "react-native";
 import { BrandColors as C } from "@/constants/theme";
+import { SessionEndedError } from "../services/sessionClient";
 import { useSubscriptions } from "../context/SubscriptionContext";
 
 export default function SettingsScreen() {
@@ -27,7 +28,7 @@ export default function SettingsScreen() {
     { text: "Hesabı sil", style: "destructive", onPress: async () => {
       setBusy("delete");
       try { await deleteAccount(); }
-      catch (e) { Alert.alert("Hata", String(e)); }
+      catch (e) { if (!(e instanceof SessionEndedError)) Alert.alert("Hata", String(e)); }
       finally { setBusy(null); }
     } },
   ]);

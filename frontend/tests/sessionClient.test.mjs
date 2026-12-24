@@ -1,6 +1,6 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { SessionClient, ApiError } from "../src/services/sessionClient.ts";
+import { SessionClient, ApiError, SessionEndedError } from "../src/services/sessionClient.ts";
 
 const tokens = (n) => ({ accessToken: "AT"+n, refreshToken: "RT"+n, expiresIn: 900 });
 const deferred = () => { let resolve, reject; const promise = new Promise((a,b)=>{resolve=a; reject=b;}); return {promise,resolve,reject}; };
@@ -111,4 +111,45 @@ test("failed remote logout clears locally but reports the failure", async () => 
   client.start(tokens(1));
   await assert.rejects(client.logout(),/network/);
   assert.equal(ended,1); assert.equal(client.capture(),null);
+});
+
+test("remote logout-all rejects a protected mutation and ends the session once", async () => {
+  const calls = [], notices = [];
+  const client = new SessionClient(async (path, method) => {
+    calls.push([path, method]);
+    throw unauthorized();
+  }, notice => notices.push(notice));
+  client.start(tokens(1));
+  await assert.rejects(client.request("/subscriptions", "POST", {}), SessionEndedError);
+  assert.deepEqual(calls, [["/subscriptions", "POST"], ["/auth/refresh", "POST"]]);
+  assert.equal(client.capture(), null);
+  assert.equal(notices.length, 1);
+  assert.match(notices[0], /yeniden giriş/);
+});
+
+test("a second 401 after a successful refresh closes the session without retrying again", async () => {
+  const calls = [], notices = [];
+  const client = new SessionClient(async (path, method, body, token) => {
+    calls.push([path, token]);
+    if (path === "/auth/refresh") return tokens(2);
+    throw unauthorized();
+  }, notice => notices.push(notice));
+  client.start(tokens(1));
+  await assert.rejects(client.request("/subscriptions", "POST", {}), SessionEndedError);
+  assert.deepEqual(calls, [["/subscriptions", "AT1"], ["/auth/refresh", undefined], ["/subscriptions", "AT2"]]);
+  assert.equal(client.capture(), null);
+  assert.equal(notices.length, 1);
+});
+
+test("403 is an authorization error and does not end a valid session", async () => {
+  let calls = 0;
+  const client = new SessionClient(async () => {
+    calls++;
+    throw new ApiError(403, "Forbidden");
+  }, () => assert.fail("unexpected logout"));
+  client.start(tokens(1));
+  const scope = client.capture();
+  await assert.rejects(client.request("/subscriptions"), e => e.status === 403);
+  assert.equal(calls, 1);
+  assert.equal(client.capture(), scope);
 });

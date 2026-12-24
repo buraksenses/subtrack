@@ -12,6 +12,7 @@ import {
 import { useRouter } from "expo-router";
 import { SafeAreaView } from "react-native-safe-area-context";
 
+import { SessionEndedError } from "../services/sessionClient";
 import SubscriptionCard from "../components/subtrack/SubscriptionCard";
 import { useSubscriptions } from "../context/SubscriptionContext";
 
@@ -22,7 +23,7 @@ export default function HomeScreen() {
     useSubscriptions();
 
   const [refreshing, setRefreshing] = useState(false);
-  const refresh = async () => { setRefreshing(true); try { await reload(); } catch(e) { Alert.alert("Hata", String(e)); } finally { setRefreshing(false); } };
+  const refresh = async () => { setRefreshing(true); try { await reload(); } catch(e) { if (!(e instanceof SessionEndedError)) Alert.alert("Hata", String(e)); } finally { setRefreshing(false); } };
   const monthlyTotal = subscriptions.reduce((total, item) => {
     return (
       total + (item.billingCycle === "monthly" ? item.amount : item.amount / 12)

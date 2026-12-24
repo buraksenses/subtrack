@@ -5,6 +5,13 @@ export class ApiError extends Error {
   }
 }
 
+export class SessionEndedError extends Error {
+  constructor(message = "Oturumunuz sona erdi. Lütfen yeniden giriş yapın.") {
+    super(message);
+    this.name = "SessionEndedError";
+  }
+}
+
 export type Tokens = { accessToken: string; refreshToken: string; expiresIn: number };
 type Transport = <T>(path: string, method?: string, body?: unknown, token?: string) => Promise<T>;
 type Session = {
@@ -19,7 +26,7 @@ export class SessionClient {
 
   constructor(
     private readonly transport: Transport,
-    private readonly onEnded: () => void,
+    private readonly onEnded: (notice?: string) => void,
     private readonly now = Date.now,
   ) {}
 
@@ -31,15 +38,15 @@ export class SessionClient {
   capture(): object | null { return this.current; }
   isCurrent(scope: object | null): boolean { return scope !== null && this.current === scope; }
 
-  clear(): void {
+  clear(notice?: string): void {
     if (!this.current) return;
     this.current = null;
-    this.onEnded();
+    this.onEnded(notice);
   }
 
   private check(session: Session, allowClosing = false): void {
     if (this.current !== session || (session.closing && !allowClosing))
-      throw new Error("Oturum değişti.");
+      throw new SessionEndedError("Oturum değişti.");
   }
 
   private refresh(session: Session, rejectedAccess?: string, allowClosing = false): Promise<string> {
@@ -60,9 +67,13 @@ export class SessionClient {
       // An explicit 429 is issued before refresh processing. Other failures may
       // conceal a committed rotation; never automatically replay the old secret.
       if (this.current === session && !(error instanceof ApiError && error.status === 429)) {
-        this.clear();
-        throw new Error("Oturum yenilenemedi. Lütfen yeniden giriş yap.");
+        const ended = error instanceof ApiError && error.status === 401
+          ? new SessionEndedError()
+          : new SessionEndedError("Oturum yenilenemedi. Lütfen yeniden giriş yapın.");
+        this.clear(ended.message);
+        throw ended;
       }
+      this.check(session, true);
       throw error;
     });
     session.refreshing = flight;
@@ -98,8 +109,12 @@ export class SessionClient {
         this.check(session, allowClosing);
         return result;
       } catch (retryError) {
-        if (this.current === session && retryError instanceof ApiError && retryError.status === 401)
-          this.clear();
+        this.check(session, allowClosing);
+        if (retryError instanceof ApiError && retryError.status === 401) {
+          const ended = new SessionEndedError();
+          this.clear(ended.message);
+          throw ended;
+        }
         throw retryError;
       }
     }
@@ -107,7 +122,7 @@ export class SessionClient {
 
   async request<T>(path: string, method = "GET", body?: unknown): Promise<T> {
     const session = this.current;
-    if (!session) throw new Error("Lütfen giriş yap.");
+    if (!session) throw new SessionEndedError("Lütfen giriş yap.");
     return this.send<T>(session, path, method, body, false);
   }
 

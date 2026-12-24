@@ -1,11 +1,12 @@
 import { createContext, useContext, useState, useRef, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { api } from "../services/api";
-import { SessionClient, type Tokens } from "../services/sessionClient";
+import { SessionClient, SessionEndedError, type Tokens } from "../services/sessionClient";
 import type { CreateSubscription, Subscription } from "../models/Subscription";
 
 interface State {
   signedIn: boolean;
+  sessionNotice: string | null;
   subscriptions: Subscription[];
   login: (email: string, password: string, register: boolean) => Promise<void>;
   logout: () => Promise<void>;
@@ -21,7 +22,9 @@ const Context = createContext<State | undefined>(undefined);
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const [signedIn, setSignedIn] = useState(false);
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
-  const [client] = useState(() => new SessionClient(api, () => {
+  const [sessionNotice, setSessionNotice] = useState<string | null>(null);
+  const [client] = useState(() => new SessionClient(api, (notice) => {
+    setSessionNotice(notice ?? null);
     setSignedIn(false);
     setSubscriptions([]);
   }));
@@ -39,6 +42,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     try {
       if (register) await api("/auth/register", "POST", { email, password });
       const tokens = await api<Tokens>("/auth/login", "POST", { email, password });
+      setSessionNotice(null);
       client.start(tokens);
       try {
         await reload();
@@ -58,6 +62,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
     const scope = client.capture();
     await client.request("/subscriptions", "POST", data);
     if (client.isCurrent(scope)) await reload();
+    if (!client.isCurrent(scope)) throw new SessionEndedError("Oturum değişti.");
   };
 
   const removeSubscription = async (id: string) => {
@@ -66,7 +71,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       await client.request("/subscriptions/" + id, "DELETE");
       if (client.isCurrent(scope)) await reload();
     } catch (error) {
-      Alert.alert("Hata", String(error));
+      if (!(error instanceof SessionEndedError)) Alert.alert("Hata", String(error));
     }
   };
 
@@ -78,7 +83,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
 
   return (
     <Context.Provider value={{
-      signedIn, subscriptions, login,
+      signedIn, sessionNotice, subscriptions, login,
       logout: () => client.logout(), logoutAll: () => client.logout(true),
       deleteAccount, reload, addSubscription, removeSubscription,
     }}>

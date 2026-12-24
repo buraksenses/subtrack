@@ -14,10 +14,11 @@ import {
   Platform,
 } from "react-native";
 import { SafeAreaView } from "react-native-safe-area-context";
+import { SessionEndedError } from "../../services/sessionClient";
 import { useSubscriptions } from "../../context/SubscriptionContext";
 export default function AuthScreen() {
   const passwordRef = useRef<ComponentRef<typeof TextInput>>(null);
-  const { login } = useSubscriptions();
+  const { login, sessionNotice } = useSubscriptions();
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
   const [register, setRegister] = useState(false);
@@ -29,7 +30,7 @@ export default function AuthScreen() {
     try {
       await login(email.trim(), password, register);
     } catch (e) {
-      Alert.alert("İşlem başarısız", String(e));
+      if (!(e instanceof SessionEndedError)) Alert.alert("İşlem başarısız", String(e));
     } finally {
       setBusy(false);
     }
@@ -47,6 +48,7 @@ export default function AuthScreen() {
         <Text style={s.title}>Subviora</Text>
         <Text style={s.tagline}>Aboneliklerin kontrol altında.</Text>
         <Text style={s.heading}>{register ? "Hesap oluştur" : "Tekrar hoş geldin"}</Text>
+        {sessionNotice && <Text accessibilityRole="alert" style={s.notice}>{sessionNotice}</Text>}
         <Text style={s.label}>E-posta</Text>
         <TextInput
           style={s.input}
@@ -101,6 +103,7 @@ const s = StyleSheet.create({
   mark:{width:64,height:64,borderRadius:20,backgroundColor:BrandColors.primary,alignItems:"center",justifyContent:"center"},
   markText:{color:BrandColors.white,fontSize:36,fontWeight:"800"},
   heading:{color:BrandColors.text,fontSize:24,fontWeight:"700",marginTop:12},
+  notice:{color:BrandColors.textSecondary,fontSize:14,lineHeight:20},
   label:{color:BrandColors.textSecondary,fontSize:14,fontWeight:"600"},
   link:{minHeight:48,justifyContent:"center",alignItems:"center"},
   linkText:{color:BrandColors.secondary,fontSize:15,fontWeight:"600"},

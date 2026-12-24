@@ -15,6 +15,7 @@ import {
 
 import { useRouter } from "expo-router";
 import { useSubscriptions } from "../context/SubscriptionContext";
+import { SessionEndedError } from "../services/sessionClient";
 import { BillingCycle } from "../models/Subscription";
 
 export default function AddSubscriptionScreen() {
@@ -57,7 +58,10 @@ export default function AddSubscriptionScreen() {
       nextPaymentDate: date,
     });
 
-    router.back(); } catch(e) { Alert.alert("Hata",String(e)); } finally {setSaving(false);}
+    if (router.canGoBack()) router.back();
+    } catch (e) {
+      if (!(e instanceof SessionEndedError)) Alert.alert("Hata", String(e));
+    } finally { setSaving(false); }
   };
 
   return (

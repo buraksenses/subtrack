@@ -12,6 +12,7 @@
     <PackageReference Include="System.Security.Cryptography.Xml" Version="10.0.16" />
     <PackageReference Include="Microsoft.AspNetCore.DataProtection.EntityFrameworkCore" Version="10.0.16" />
     <PackageReference Include="AWSSDK.KeyManagementService" Version="4.1.1" />
+    <PackageReference Include="AWSSDK.SimpleEmailV2" Version="4.1.1" />
   </ItemGroup>
   <ItemGroup>
     <InternalsVisibleTo Include="SubTrack.Api.Tests" />

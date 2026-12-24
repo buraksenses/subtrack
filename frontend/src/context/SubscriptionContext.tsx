@@ -1,13 +1,20 @@
-import { createContext, useContext, useState, useRef, type ReactNode } from "react";
+import { createContext, useCallback, useContext, useEffect, useState, useRef, type ReactNode } from "react";
 import { Alert } from "react-native";
 import { api } from "../services/api";
-import { SessionClient, SessionEndedError, type Tokens } from "../services/sessionClient";
+import { isDefinitelyOffline } from "../services/network";
+import { createRefreshStore } from "../services/refreshStore";
+import { ApiError, SessionClient, SessionEndedError, SessionStorageError, type Tokens } from "../services/sessionClient";
 import type { CreateSubscription, Subscription } from "../models/Subscription";
 
+type AuthStatus = "initializing" | "authenticated" | "unauthenticated" | "unavailable";
+
 interface State {
+  status: AuthStatus;
   signedIn: boolean;
   sessionNotice: string | null;
   subscriptions: Subscription[];
+  restoreSession: () => Promise<void>;
+  forgetSession: () => Promise<void>;
   login: (email: string, password: string, register: boolean) => Promise<void>;
   logout: () => Promise<void>;
   logoutAll: () => Promise<void>;
@@ -19,39 +26,96 @@ interface State {
 
 const Context = createContext<State | undefined>(undefined);
 
+function unavailableMessage(error: unknown): string {
+  if (error instanceof ApiError && error.status === 429)
+    return "Çok fazla istek gönderildi. Biraz bekleyip tekrar deneyin.";
+  if (error instanceof SessionStorageError) return error.message;
+  return "Oturum doğrulanamadı. Bağlantınızı kontrol edip tekrar deneyin.";
+}
+
 export function SubscriptionProvider({ children }: { children: ReactNode }) {
-  const [signedIn, setSignedIn] = useState(false);
+  const [status, setStatus] = useState<AuthStatus>("initializing");
   const [subscriptions, setSubscriptions] = useState<Subscription[]>([]);
   const [sessionNotice, setSessionNotice] = useState<string | null>(null);
-  const [client] = useState(() => new SessionClient(api, (notice) => {
-    setSessionNotice(notice ?? null);
-    setSignedIn(false);
+  const [client] = useState(() => new SessionClient(api, (notice, storageFailed) => {
     setSubscriptions([]);
-  }));
+    setSessionNotice(storageFailed ? "Güvenli oturum deposu temizlenemedi. Tekrar deneyin." : notice ?? null);
+    setStatus(storageFailed ? "unavailable" : "unauthenticated");
+  }, Date.now, createRefreshStore(), isDefinitelyOffline));
   const loginPending = useRef(false);
+  const restorePending = useRef(false);
 
-  const reload = async () => {
+  const reload = useCallback(async () => {
     const scope = client.capture();
     const rows = await client.request<Subscription[]>("/subscriptions");
     if (client.isCurrent(scope)) setSubscriptions(rows);
+  }, [client]);
+
+  const restoreSession = useCallback(async () => {
+    if (restorePending.current || loginPending.current) return;
+    restorePending.current = true;
+    setStatus("initializing");
+    setSessionNotice(null);
+    try {
+      if (!await client.restore()) {
+        setStatus("unauthenticated");
+        return;
+      }
+      const scope = client.capture();
+      await reload();
+      if (client.isCurrent(scope)) setStatus("authenticated");
+    } catch (error) {
+      if (!(error instanceof SessionEndedError)) {
+        setSessionNotice(unavailableMessage(error));
+        setStatus("unavailable");
+      }
+    } finally {
+      restorePending.current = false;
+    }
+  }, [client, reload]);
+
+  useEffect(() => {
+    void Promise.resolve().then(restoreSession);
+  }, [restoreSession]);
+
+  const forgetSession = async () => {
+    if (restorePending.current || loginPending.current) return;
+    restorePending.current = true;
+    setStatus("initializing");
+    try {
+      if (client.capture()) await client.logout();
+      else await client.clear();
+    } catch (error) {
+      if (error instanceof SessionStorageError) {
+        setSessionNotice(unavailableMessage(error));
+        setStatus("unavailable");
+      } else {
+        Alert.alert("Çıkış doğrulanamadı", "Sunucudaki oturumun kapatıldığı doğrulanamadı.");
+      }
+    } finally {
+      restorePending.current = false;
+    }
   };
 
   const login = async (email: string, password: string, register: boolean) => {
-    if (loginPending.current || client.capture()) throw new Error("Oturum işlemi zaten devam ediyor.");
+    if (status !== "unauthenticated" || restorePending.current || loginPending.current || client.capture())
+      throw new Error("Oturum işlemi zaten devam ediyor.");
     loginPending.current = true;
     try {
       if (register) await api("/auth/register", "POST", { email, password });
       const tokens = await api<Tokens>("/auth/login", "POST", { email, password });
       setSessionNotice(null);
-      client.start(tokens);
+      await client.start(tokens);
+      const scope = client.capture();
       try {
         await reload();
-        if (!client.capture()) throw new Error("Oturum değişti.");
-        setSignedIn(true);
+        if (client.isCurrent(scope)) setStatus("authenticated");
       } catch (error) {
-        // If initial data loading fails, do not leave a hidden local session.
-        try { await client.logout(); } catch { /* Local session is already cleared. */ }
-        throw error;
+        // A valid session can survive a failed initial GET; retry from the status screen.
+        if (!(error instanceof SessionEndedError)) {
+          setSessionNotice(unavailableMessage(error));
+          setStatus("unavailable");
+        }
       }
     } finally {
       loginPending.current = false;
@@ -78,12 +142,13 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
   const deleteAccount = async () => {
     const scope = client.capture();
     await client.request("/account", "DELETE");
-    if (client.isCurrent(scope)) client.clear();
+    if (client.isCurrent(scope)) await client.clear();
   };
 
   return (
     <Context.Provider value={{
-      signedIn, sessionNotice, subscriptions, login,
+      status, signedIn: status === "authenticated", sessionNotice, subscriptions,
+      restoreSession, forgetSession, login,
       logout: () => client.logout(), logoutAll: () => client.logout(true),
       deleteAccount, reload, addSubscription, removeSubscription,
     }}>

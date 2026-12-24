@@ -1,7 +1,7 @@
 import { useState } from "react";
 import { Alert, Pressable, StyleSheet, Text, View, ScrollView } from "react-native";
 import { BrandColors as C } from "@/constants/theme";
-import { SessionEndedError } from "../services/sessionClient";
+import { SessionEndedError, SessionStorageError } from "../services/sessionClient";
 import { useSubscriptions } from "../context/SubscriptionContext";
 
 export default function SettingsScreen() {
@@ -16,7 +16,11 @@ export default function SettingsScreen() {
       { text: "Çıkış yap", style: "destructive", onPress: async () => {
         setBusy(all ? "all" : "logout");
         try { await (all ? logoutAll() : logout()); }
-        catch {
+        catch (error) {
+          if (error instanceof SessionStorageError) {
+            Alert.alert("Depolama hatası", "Güvenli depodaki token temizlenemedi. Lütfen tekrar deneyin.");
+            return;
+          }
           Alert.alert("Çıkış doğrulanamadı", "Bu cihazdan çıkış yapıldı ancak sunucudaki oturumların kapatıldığı doğrulanamadı. Yeniden giriş yaparak oturumlarını kontrol edebilirsin.");
         } finally { setBusy(null); }
       } },
@@ -66,3 +70,4 @@ const s = StyleSheet.create({
   danger: { color: C.error, fontSize: 16 },
   hint: { color: C.textSecondary, fontSize: 13 },
 });
+

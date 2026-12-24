@@ -4,7 +4,7 @@ import { StatusBar } from "expo-status-bar";
 import { SubscriptionProvider, useSubscriptions } from "../context/SubscriptionContext";
 
 function AppStack() {
-  const { signedIn } = useSubscriptions();
+  const { status, signedIn } = useSubscriptions();
   return (
     <>
       <StatusBar style="light" />
@@ -20,7 +20,10 @@ function AppStack() {
           },
         }}
       >
-        <Stack.Protected guard={!signedIn}>
+        <Stack.Protected guard={status === "initializing" || status === "unavailable"}>
+          <Stack.Screen name="session-status" options={{ headerShown: false }} />
+        </Stack.Protected>
+        <Stack.Protected guard={status === "unauthenticated"}>
           <Stack.Screen name="login" options={{ headerShown: false }} />
         </Stack.Protected>
         <Stack.Protected guard={signedIn}>
@@ -48,3 +51,4 @@ function AppStack() {
 export default function RootLayout() {
   return <SubscriptionProvider><AppStack /></SubscriptionProvider>;
 }
+

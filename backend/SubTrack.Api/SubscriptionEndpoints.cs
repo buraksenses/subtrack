@@ -18,7 +18,8 @@ public static class SubscriptionEndpoints
         });
         group.MapPost("/", async (SubscriptionRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken ct) =>
         {
-            if (!Valid(request)) return Results.BadRequest("Invalid subscription");
+            var errors = Validate(request);
+            if (errors.Count != 0) return Results.ValidationProblem(errors);
             var item = new Subscription { Id = Guid.NewGuid(), UserId = UserId(user) };
             Apply(item,request);
             db.Subscriptions.Add(item);
@@ -27,7 +28,8 @@ public static class SubscriptionEndpoints
         });
         group.MapPut("/{id:guid}", async (Guid id, SubscriptionRequest request, ClaimsPrincipal user, AppDbContext db, CancellationToken ct) =>
         {
-            if (!Valid(request)) return Results.BadRequest("Invalid subscription");
+            var errors = Validate(request);
+            if (errors.Count != 0) return Results.ValidationProblem(errors);
             var item = await Find(db,user,id,ct);
             if (item is null) return Results.NotFound();
             Apply(item,request);
@@ -53,9 +55,19 @@ public static class SubscriptionEndpoints
     private static string UserId(ClaimsPrincipal user) => user.FindFirstValue(ClaimTypes.NameIdentifier) ?? throw new InvalidOperationException("Missing user ID");
     private static Task<Subscription?> Find(AppDbContext db, ClaimsPrincipal user, Guid id, CancellationToken ct) =>
         db.Subscriptions.FirstOrDefaultAsync(x => x.Id == id && x.UserId == UserId(user),ct);
-    private static bool Valid(SubscriptionRequest r) => !string.IsNullOrWhiteSpace(r.Name) && r.Name.Trim().Length <= 100
-        && r.Amount > 0 && r.Amount <= 9999999999999999.99m && decimal.Round(r.Amount,2) == r.Amount
-        && Enum.IsDefined(r.BillingCycle) && r.NextPaymentDate != default;
+    private static Dictionary<string, string[]> Validate(SubscriptionRequest r)
+    {
+        var errors = new Dictionary<string, string[]>();
+        if (string.IsNullOrWhiteSpace(r.Name) || r.Name.Trim().Length > 100 || r.Name.Any(char.IsControl))
+            errors["name"] = ["Name must contain 1–100 characters and no control characters."];
+        if (r.Amount <= 0 || r.Amount > 9999999999999999.99m || decimal.Round(r.Amount, 2) != r.Amount)
+            errors["amount"] = ["Amount must be positive, fit numeric(18,2), and have at most two decimal places."];
+        if (!Enum.IsDefined(r.BillingCycle))
+            errors["billingCycle"] = ["Billing cycle must be monthly or yearly."];
+        if (r.NextPaymentDate == DateOnly.MinValue || r.NextPaymentDate == DateOnly.MaxValue)
+            errors["nextPaymentDate"] = ["A valid payment date is required."];
+        return errors;
+    }
     private static void Apply(Subscription x, SubscriptionRequest r)
     { x.Name = r.Name.Trim(); x.Amount = r.Amount; x.BillingCycle = r.BillingCycle; x.NextPaymentDate = r.NextPaymentDate; }
     private static SubscriptionResponse Map(Subscription x) => new(x.Id,x.Name,x.Amount,x.BillingCycle,x.NextPaymentDate);

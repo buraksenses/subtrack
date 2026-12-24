@@ -1,4 +1,5 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
 using System.Text;
@@ -99,16 +100,36 @@ public sealed class SubscriptionAuthorizationTests
         }
 
         internal async Task ExpectRawStatusAsync(HttpStatusCode expected, HttpMethod method,
-            string path, string json, string? accessToken = null, bool chunked = false,
+            string path, string json, string? accessToken = null,
             string mediaType = "application/json")
         {
             using var request = new HttpRequestMessage(method, path);
             if (accessToken is not null)
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             request.Content = new StringContent(json, Encoding.UTF8, mediaType);
-            if (chunked) request.Headers.TransferEncodingChunked = true;
+            if (expected == HttpStatusCode.RequestEntityTooLarge) request.Headers.ExpectContinue = true;
             using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
             Assert.Equal(expected, response.StatusCode);
+        }
+
+        internal async Task ExpectOversizedChunkedAsync(string path, string json, string accessToken)
+        {
+            // Write one complete HTTP/1.1 request, including chunk terminator.
+            // HttpClient can otherwise race Kestrel's intentional connection close while sending.
+            var ct = TestContext.Current.CancellationToken;
+            var address = client.BaseAddress!;
+            using var socket = new TcpClient();
+            await socket.ConnectAsync(address.Host, address.Port, ct);
+            await using var stream = socket.GetStream();
+            var raw = $"POST {path} HTTP/1.1\r\nHost: {address.Authority}\r\n" +
+                $"Authorization: Bearer {accessToken}\r\nContent-Type: application/json\r\n" +
+                $"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n" +
+                $"{Encoding.UTF8.GetByteCount(json):X}\r\n{json}\r\n0\r\n\r\n";
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(raw), ct);
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            var status = await reader.ReadLineAsync(ct);
+            Assert.NotNull(status);
+            Assert.StartsWith("HTTP/1.1 413 ", status);
         }
 
         internal async Task ExpectStatusAsync(HttpStatusCode expected, HttpMethod method,
@@ -327,7 +348,7 @@ public sealed class SubscriptionAuthorizationTests
 
         await host.ExpectRawStatusAsync(HttpStatusCode.Created, HttpMethod.Post, Subscriptions, exact, actor.AccessToken);
         await host.ExpectRawStatusAsync(HttpStatusCode.RequestEntityTooLarge, HttpMethod.Post, Subscriptions, oversized, actor.AccessToken);
-        await host.ExpectRawStatusAsync(HttpStatusCode.RequestEntityTooLarge, HttpMethod.Post, Subscriptions, oversized, actor.AccessToken, chunked: true);
+        await host.ExpectOversizedChunkedAsync(Subscriptions, oversized, actor.AccessToken);
         await host.ExpectRawStatusAsync(HttpStatusCode.RequestEntityTooLarge, HttpMethod.Post, "/api/auth/login", oversized);
         Assert.Equal("Boundary", Assert.Single(await host.ListAsync(actor)).Name);
     }

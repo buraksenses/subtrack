@@ -2,6 +2,8 @@ using System.Data;
 using System.Security.Cryptography;
 using System.Text;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.AspNetCore.Identity;
+using Microsoft.Extensions.Options;
 
 namespace SubTrack.Api;
 
@@ -11,7 +13,7 @@ internal sealed record RotationResult(RotationStatus Status, SessionIssue? Issue
 
 // The HTTP endpoints are deliberately not wired in the schema expansion PR.
 // Every mutation of an existing session must serialize on the same session row.
-internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock)
+internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock, IOptions<IdentityOptions>? identity = null)
 {
     internal static readonly TimeSpan Lifetime = TimeSpan.FromDays(7);
 
@@ -68,9 +70,10 @@ internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock)
         if (session is null || session.RevokedAt is not null || session.ExpiresAt <= now)
             return new(RotationStatus.Invalid);
 
-        var stamp = await db.Users.AsNoTracking().Where(u => u.Id == session.UserId)
-            .Select(u => u.SecurityStamp).SingleOrDefaultAsync(ct);
-        if (stamp != session.SecurityStamp)
+        var account = await db.Users.AsNoTracking().Where(u => u.Id == session.UserId)
+            .Select(u => new { u.SecurityStamp, u.EmailConfirmed }).SingleOrDefaultAsync(ct);
+        if (account is null || account.SecurityStamp != session.SecurityStamp ||
+            (identity?.Value.SignIn.RequireConfirmedEmail == true && !account.EmailConfirmed))
         {
             await SetRevokedAsync(session.Id, now, ct);
             await tx.CommitAsync(ct);
@@ -115,11 +118,12 @@ internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock)
     internal async Task<bool> IsActiveAsync(Guid sessionId, string userId, CancellationToken ct = default)
     {
         var now = clock.GetUtcNow();
+        var requireConfirmed = identity?.Value.SignIn.RequireConfirmedEmail == true;
         return await (from session in db.AuthSessions.AsNoTracking()
                       join user in db.Users.AsNoTracking() on session.UserId equals user.Id
                       where session.Id == sessionId && session.UserId == userId &&
                             session.RevokedAt == null && session.ExpiresAt > now &&
-                            session.SecurityStamp == user.SecurityStamp
+                            session.SecurityStamp == user.SecurityStamp && (!requireConfirmed || user.EmailConfirmed)
                       select session.Id).AnyAsync(ct);
     }
 

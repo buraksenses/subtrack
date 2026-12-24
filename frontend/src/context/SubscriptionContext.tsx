@@ -17,7 +17,7 @@ interface State {
   subscriptions: Subscription[];
   restoreSession: () => Promise<void>;
   forgetSession: () => Promise<void>;
-  login: (email: string, password: string, register: boolean) => Promise<void>;
+  login: (email: string, password: string, register: boolean) => Promise<"signed-in" | "confirmation-required">;
   listSessions: () => Promise<ActiveSession[]>;
   revokeSession: (id: string) => Promise<void>;
   logout: () => Promise<void>;
@@ -106,7 +106,10 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
       throw new Error("Oturum işlemi zaten devam ediyor.");
     loginPending.current = true;
     try {
-      if (register) await api("/auth/register", "POST", { email, password });
+      if (register) {
+        const result = await api<{ requiresEmailConfirmation?: boolean } | undefined>("/auth/register", "POST", { email, password });
+        if (result?.requiresEmailConfirmation) return "confirmation-required" as const;
+      }
       const tokens = await api<Tokens>("/auth/login", "POST", { email, password }, undefined,
         { "X-Subviora-Device": getClientLabel() });
       setSessionNotice(null);
@@ -122,6 +125,7 @@ export function SubscriptionProvider({ children }: { children: ReactNode }) {
           setStatus("unavailable");
         }
       }
+      return "signed-in" as const;
     } finally {
       loginPending.current = false;
     }

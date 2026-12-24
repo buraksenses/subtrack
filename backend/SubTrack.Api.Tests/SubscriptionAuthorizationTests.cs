@@ -11,6 +11,8 @@ using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Identity;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Options;
+using System.Collections.Concurrent;
 using SubTrack.Api;
 using Xunit;
 
@@ -30,12 +32,25 @@ public sealed class SubscriptionAuthorizationTests
 
     private sealed record Actor(string Id, string AccessToken);
 
-    private sealed class TestHost(WebApplication app, HttpClient client) : IAsyncDisposable
+    private sealed class CapturedEmail : IAccountEmailSender
     {
+        internal readonly ConcurrentQueue<(string Recipient, string Subject, string Text)> Messages = new();
+        public Task SendAsync(string recipient, string subject, string text, CancellationToken ct)
+        {
+            Messages.Enqueue((recipient, subject, text));
+            return Task.CompletedTask;
+        }
+        internal string Code(string email, string subject) =>
+            Messages.Last(m => m.Recipient == email && m.Subject == subject).Text.Split("\n\n")[2];
+    }
+
+    private sealed class TestHost(WebApplication app, HttpClient client, CapturedEmail mail) : IAsyncDisposable
+    {
+        internal CapturedEmail Mail => mail;
         private const string Password = "Test-Password123!";
         private readonly List<string> emails = [];
 
-        internal static async Task<TestHost> StartAsync()
+        internal static async Task<TestHost> StartAsync(bool recovery = false)
         {
             // Open() rejects anything other than the named local integration-test DB.
             await using var db = SessionTokenStoreTests.Open();
@@ -51,6 +66,9 @@ public sealed class SubscriptionAuthorizationTests
             builder.Services.AddAuthorization();
             builder.Services.AddIdentityCore<IdentityUser>().AddEntityFrameworkStores<AppDbContext>().AddApiEndpoints();
             builder.Services.AddPasswordHashingPolicy();
+            AccountRecovery.ConfigurePolicy(builder.Services, recovery);
+            var mail = new CapturedEmail();
+            builder.Services.AddSingleton<IAccountEmailSender>(mail);
             builder.Services.ConfigureHttpJsonOptions(o => o.SerializerOptions.Converters.Add(
                 new JsonStringEnumConverter(JsonNamingPolicy.CamelCase, false)));
 
@@ -64,7 +82,7 @@ public sealed class SubscriptionAuthorizationTests
                 app.MapGroup("/api/auth").MapSessionAuth();
                 app.MapSubscriptionEndpoints();
                 await app.StartAsync();
-                return new TestHost(app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) });
+                return new TestHost(app, new HttpClient { BaseAddress = new Uri(app.Urls.Single()) }, mail);
             }
             catch
             {
@@ -73,10 +91,25 @@ public sealed class SubscriptionAuthorizationTests
             }
         }
 
-        internal async Task<Actor> RegisterAndLoginAsync()
+        internal string NewEmail()
         {
             var email = "authz-" + Guid.NewGuid().ToString("N") + "@example.com";
             emails.Add(email);
+            return email;
+        }
+
+        internal async Task<SessionTokenResponse> LoginTokensAsync(string email, string password)
+        {
+            using var response = await SendAsync(HttpMethod.Post, "/api/auth/login", body: new { email, password });
+            Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+            var tokens = await response.Content.ReadFromJsonAsync<SessionTokenResponse>(TestContext.Current.CancellationToken);
+            Assert.NotNull(tokens);
+            return tokens;
+        }
+
+        internal async Task<Actor> RegisterAndLoginAsync()
+        {
+            var email = NewEmail();
             var credentials = new { email, password = Password };
             using var registration = await client.PostAsJsonAsync("/api/auth/register", credentials);
             Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
@@ -364,5 +397,89 @@ public sealed class SubscriptionAuthorizationTests
             await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/login", body: body);
         }
         await host.RegisterAndLoginAsync();
+    }
+
+    [Fact(Skip = SkipReason, SkipUnless = nameof(HasDatabase))]
+    public async Task ConfirmationAndPasswordResetInvalidateOldSessionsAndRejectReusedCodes()
+    {
+        await using var host = await TestHost.StartAsync(recovery: true);
+        var email = host.NewEmail();
+        var unknown = host.NewEmail();
+        const string password = "Initial-Password123!";
+        const string newPassword = "Replacement-Password456!";
+        var credentials = new { email, password };
+
+        using var registration = await host.SendAsync(HttpMethod.Post, "/api/auth/register", body: credentials);
+        Assert.Equal(HttpStatusCode.OK, registration.StatusCode);
+        var payload = await registration.Content.ReadFromJsonAsync<JsonElement>(TestContext.Current.CancellationToken);
+        Assert.True(payload.GetProperty("requiresEmailConfirmation").GetBoolean());
+        var confirmation = host.Mail.Code(email, "Subviora email verification");
+        Assert.DoesNotContain(confirmation, payload.ToString());
+        await host.ExpectStatusAsync(HttpStatusCode.Unauthorized, HttpMethod.Post, "/api/auth/login", body: credentials);
+
+        string userId;
+        SessionIssue legacy;
+        var options = Options.Create(new IdentityOptions());
+        options.Value.SignIn.RequireConfirmedEmail = true;
+        await using (var db = SessionTokenStoreTests.Open())
+        {
+            var user = await db.Users.AsNoTracking().SingleAsync(u => u.Email == email, TestContext.Current.CancellationToken);
+            userId = user.Id;
+            legacy = await new SessionTokenStore(db, TimeProvider.System).StartAsync(userId, user.SecurityStamp!, TestContext.Current.CancellationToken);
+            Assert.False(await new SessionTokenStore(db, TimeProvider.System, options).IsActiveAsync(legacy.SessionId, userId, TestContext.Current.CancellationToken));
+        }
+
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Post, "/api/auth/forgotPassword", body: new { email });
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Post, "/api/auth/forgotPassword", body: new { email = unknown });
+        Assert.Single(host.Mail.Messages);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Post, "/api/auth/resendConfirmationEmail", body: new { email = unknown });
+        Assert.Single(host.Mail.Messages);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Post, "/api/auth/resendConfirmationEmail", body: new { email });
+        confirmation = host.Mail.Code(email, "Subviora email verification");
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/confirmEmail", body: new { email = unknown, code = confirmation });
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/confirmEmail", body: new { email, code = "!" });
+        await host.ExpectStatusAsync(HttpStatusCode.NoContent, HttpMethod.Post, "/api/auth/confirmEmail", body: new { email, code = confirmation });
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/confirmEmail", body: new { email, code = confirmation });
+        await using (var db = SessionTokenStoreTests.Open())
+            Assert.False(await new SessionTokenStore(db, TimeProvider.System, options).IsActiveAsync(legacy.SessionId, userId, TestContext.Current.CancellationToken));
+
+        var first = await host.LoginTokensAsync(email, password);
+        var second = await host.LoginTokensAsync(email, password);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Get, Subscriptions, first.AccessToken);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Post, "/api/auth/forgotPassword", body: new { email });
+        var reset = host.Mail.Code(email, "Subviora password reset");
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/resetPassword",
+            body: new { email, resetCode = confirmation, newPassword });
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/resetPassword",
+            body: new { email = unknown, resetCode = reset, newPassword });
+        await host.ExpectStatusAsync(HttpStatusCode.NoContent, HttpMethod.Post, "/api/auth/resetPassword",
+            body: new { email, resetCode = reset, newPassword });
+        await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/resetPassword",
+            body: new { email, resetCode = reset, newPassword = "Another-Password789!" });
+        foreach (var tokens in new[] { first, second })
+        {
+            await host.ExpectStatusAsync(HttpStatusCode.Unauthorized, HttpMethod.Get, Subscriptions, tokens.AccessToken);
+            await host.ExpectStatusAsync(HttpStatusCode.Unauthorized, HttpMethod.Post, "/api/auth/refresh", body: new { refreshToken = tokens.RefreshToken });
+        }
+        await host.ExpectStatusAsync(HttpStatusCode.Unauthorized, HttpMethod.Post, "/api/auth/login", body: credentials);
+        var fresh = await host.LoginTokensAsync(email, newPassword);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Get, Subscriptions, fresh.AccessToken);
+    }
+
+    [Fact(Skip = SkipReason, SkipUnless = nameof(HasDatabase))]
+    public async Task RecoveryDisabledPreservesExistingLoginButDoesNotPretendToSendEmail()
+    {
+        await using var host = await TestHost.StartAsync();
+        var actor = await host.RegisterAndLoginAsync();
+        var email = host.NewEmail();
+        await host.ExpectStatusAsync(HttpStatusCode.ServiceUnavailable, HttpMethod.Post, "/api/auth/resendConfirmationEmail", body: new { email });
+        await host.ExpectStatusAsync(HttpStatusCode.ServiceUnavailable, HttpMethod.Post, "/api/auth/forgotPassword", body: new { email });
+        await host.ExpectStatusAsync(HttpStatusCode.ServiceUnavailable, HttpMethod.Post, "/api/auth/confirmEmail", body: new { email, code = "fake" });
+        await host.ExpectStatusAsync(HttpStatusCode.ServiceUnavailable, HttpMethod.Post, "/api/auth/resetPassword", body: new { email, resetCode = "fake", newPassword = "Another-Password789!" });
+        // Only our JSON POST confirmation route exists; GET must not confirm.
+        using var get = await host.SendAsync(HttpMethod.Get, "/api/auth/confirmEmail?userId=invalid&code=invalid");
+        Assert.True(get.StatusCode is HttpStatusCode.NotFound or HttpStatusCode.MethodNotAllowed);
+        Assert.Empty(host.Mail.Messages);
+        await host.ExpectStatusAsync(HttpStatusCode.OK, HttpMethod.Get, Subscriptions, actor.AccessToken);
     }
 }

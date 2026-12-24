@@ -10,6 +10,7 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+RequestInputPolicy.Configure(builder);
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(
     builder.Configuration.GetConnectionString("DefaultConnection")
     ?? throw new InvalidOperationException("Missing database connection")));
@@ -50,6 +51,7 @@ if (requireKms && string.IsNullOrWhiteSpace(kmsKeyArn))
     throw new InvalidOperationException("DataProtection:KmsKeyArn is required in production.");
 app.UseExceptionHandler();
 app.UseForwardedHeaders();
+app.UseRequestInputPolicy();
 app.UseRouting();
 app.UseRateLimiter();
 app.UseAuthentication();

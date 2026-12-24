@@ -25,7 +25,17 @@ internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock)
         return Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(secret)));
     }
 
-    internal async Task<SessionIssue> StartAsync(string userId, string securityStamp, CancellationToken ct = default)
+    // A display-only, untrusted label; it must never participate in authorization.
+    internal static string? NormalizeClientLabel(string? value)
+    {
+        var label = value?.Trim();
+        return string.IsNullOrEmpty(label) || label.Length > 80 ||
+            label.Any(c => !char.IsAsciiLetterOrDigit(c) && c is not (' ' or '-' or '_' or '.' or '(' or ')' or '+'))
+            ? null : label;
+    }
+
+    internal async Task<SessionIssue> StartAsync(string userId, string securityStamp, CancellationToken ct = default,
+        string? clientLabel = null)
     {
         if (string.IsNullOrEmpty(securityStamp))
             throw new ArgumentException("A security stamp is required.", nameof(securityStamp));
@@ -33,7 +43,7 @@ internal sealed class SessionTokenStore(AppDbContext db, TimeProvider clock)
         var session = new AuthSession
         {
             Id = Guid.NewGuid(), UserId = userId, SecurityStamp = securityStamp,
-            CreatedAt = now, ExpiresAt = now + Lifetime
+            CreatedAt = now, ExpiresAt = now + Lifetime, ClientLabel = NormalizeClientLabel(clientLabel)
         };
         var secret = NewSecret();
         db.AuthSessions.Add(session);

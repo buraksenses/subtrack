@@ -1,6 +1,7 @@
 using System.Security.Claims;
 using Microsoft.AspNetCore.Authentication;
 using Microsoft.AspNetCore.Identity;
+using Microsoft.AspNetCore.Identity.Data;
 using Microsoft.AspNetCore.Routing;
 using Microsoft.EntityFrameworkCore;
 
@@ -24,7 +25,21 @@ internal static class SessionAuthEndpoints
     {
         // Keep Identity's register, login, and account-management endpoints. The
         // framework refresh endpoint must never be reachable, even with old tokens.
-        group.MapIdentityApi<IdentityUser>().Add(endpoint =>
+        var identity = group.MapGroup("");
+        identity.AddEndpointFilter(async (context, next) =>
+        {
+            foreach (var argument in context.Arguments)
+            {
+                if (argument is RegisterRequest registration && !RequestInputPolicy.ValidEmailInput(registration.Email) ||
+                    argument is LoginRequest login && !RequestInputPolicy.ValidEmailInput(login.Email))
+                    return Results.ValidationProblem(new Dictionary<string, string[]>
+                    {
+                        ["email"] = ["Email must contain 1–256 characters and no control characters."]
+                    });
+            }
+            return await next(context);
+        });
+        identity.MapIdentityApi<IdentityUser>().Add(endpoint =>
         {
             if (endpoint is RouteEndpointBuilder route &&
                 route.RoutePattern.RawText?.Trim('/').Split('/').Last() == "refresh")

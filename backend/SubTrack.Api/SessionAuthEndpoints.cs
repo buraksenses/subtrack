@@ -13,6 +13,7 @@ internal static class SessionAuthEndpoints
 {
     internal static IServiceCollection AddSessionAuth(this IServiceCollection services)
     {
+        AccountRecovery.AddDefaults(services);
         services.AddSingleton(TimeProvider.System);
         services.AddScoped<SessionTokenStore>();
         services.AddSingleton<SessionAccessTokens>();
@@ -23,28 +24,31 @@ internal static class SessionAuthEndpoints
 
     internal static void MapSessionAuth(this RouteGroupBuilder group)
     {
-        // Keep Identity's register, login, and account-management endpoints. The
-        // framework refresh endpoint must never be reachable, even with old tokens.
+        // Keep Identity's login and supported account management. Custom registration,
+        // recovery and refresh routes replace the framework defaults.
         var identity = group.MapGroup("");
         identity.AddEndpointFilter(async (context, next) =>
         {
             foreach (var argument in context.Arguments)
             {
-                if (argument is RegisterRequest registration && !RequestInputPolicy.ValidEmailInput(registration.Email) ||
-                    argument is LoginRequest login && !RequestInputPolicy.ValidEmailInput(login.Email))
+                if (argument is LoginRequest login && !RequestInputPolicy.ValidEmailInput(login.Email))
                     return Results.ValidationProblem(new Dictionary<string, string[]>
                     {
                         ["email"] = ["Email must contain 1–256 characters and no control characters."]
                     });
+                if (argument is InfoRequest info && info.NewEmail is not null)
+                    return Results.Problem(statusCode: 400, title: "Email changes are not supported.");
             }
             return await next(context);
         });
         identity.MapIdentityApi<IdentityUser>().Add(endpoint =>
         {
             if (endpoint is RouteEndpointBuilder route &&
-                route.RoutePattern.RawText?.Trim('/').Split('/').Last() == "refresh")
+                route.RoutePattern.RawText?.Trim('/').Split('/').Last() is
+                    "refresh" or "register" or "confirmEmail" or "resendConfirmationEmail" or "forgotPassword" or "resetPassword")
                 endpoint.Metadata.Add(new SuppressMatchingMetadata());
         });
+        group.MapAccountRecovery();
         group.MapPost("/refresh", RefreshAsync);
         group.MapPost("/logout", LogoutAsync).RequireAuthorization();
         group.MapPost("/logout-all", LogoutAllAsync).RequireAuthorization();

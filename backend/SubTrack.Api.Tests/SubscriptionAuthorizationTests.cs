@@ -1,6 +1,8 @@
 using System.Net;
+using System.Net.Sockets;
 using System.Net.Http.Headers;
 using System.Net.Http.Json;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
 using Microsoft.AspNetCore.Builder;
@@ -39,6 +41,8 @@ public sealed class SubscriptionAuthorizationTests
             await using var db = SessionTokenStoreTests.Open();
             await db.Database.MigrateAsync();
             var builder = WebApplication.CreateBuilder();
+            RequestInputPolicy.Configure(builder);
+            builder.Services.AddProblemDetails();
             builder.WebHost.UseUrls("http://127.0.0.1:0");
             var connection = db.Database.GetConnectionString();
             builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(connection));
@@ -53,6 +57,8 @@ public sealed class SubscriptionAuthorizationTests
             var app = builder.Build();
             try
             {
+                app.UseExceptionHandler();
+                app.UseRequestInputPolicy();
                 app.UseAuthentication();
                 app.UseAuthorization();
                 app.MapGroup("/api/auth").MapSessionAuth();
@@ -91,6 +97,39 @@ public sealed class SubscriptionAuthorizationTests
                 request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
             if (body is not null) request.Content = JsonContent.Create(body);
             return await client.SendAsync(request);
+        }
+
+        internal async Task ExpectRawStatusAsync(HttpStatusCode expected, HttpMethod method,
+            string path, string json, string? accessToken = null,
+            string mediaType = "application/json")
+        {
+            using var request = new HttpRequestMessage(method, path);
+            if (accessToken is not null)
+                request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);
+            request.Content = new StringContent(json, Encoding.UTF8, mediaType);
+            if (expected == HttpStatusCode.RequestEntityTooLarge) request.Headers.ExpectContinue = true;
+            using var response = await client.SendAsync(request, TestContext.Current.CancellationToken);
+            Assert.Equal(expected, response.StatusCode);
+        }
+
+        internal async Task ExpectOversizedChunkedAsync(string path, string json, string accessToken)
+        {
+            // Write one complete HTTP/1.1 request, including chunk terminator.
+            // HttpClient can otherwise race Kestrel's intentional connection close while sending.
+            var ct = TestContext.Current.CancellationToken;
+            var address = client.BaseAddress!;
+            using var socket = new TcpClient();
+            await socket.ConnectAsync(address.Host, address.Port, ct);
+            await using var stream = socket.GetStream();
+            var raw = $"POST {path} HTTP/1.1\r\nHost: {address.Authority}\r\n" +
+                $"Authorization: Bearer {accessToken}\r\nContent-Type: application/json\r\n" +
+                $"Transfer-Encoding: chunked\r\nConnection: close\r\n\r\n" +
+                $"{Encoding.UTF8.GetByteCount(json):X}\r\n{json}\r\n0\r\n\r\n";
+            await stream.WriteAsync(Encoding.UTF8.GetBytes(raw), ct);
+            using var reader = new StreamReader(stream, Encoding.ASCII);
+            var status = await reader.ReadLineAsync(ct);
+            Assert.NotNull(status);
+            Assert.StartsWith("HTTP/1.1 413 ", status);
         }
 
         internal async Task ExpectStatusAsync(HttpStatusCode expected, HttpMethod method,
@@ -260,5 +299,70 @@ public sealed class SubscriptionAuthorizationTests
         Assert.True(await db.Users.AnyAsync(u => u.Id == b.Id));
         Assert.True(await db.Subscriptions.AnyAsync(s => s.Id == bItem.Id && s.UserId == b.Id));
         Assert.True(await db.AuthSessions.AnyAsync(s => s.UserId == b.Id));
+    }
+
+    [Fact(Skip = SkipReason, SkipUnless = nameof(HasDatabase))]
+    public async Task InvalidSubscriptionInputCannotCreateOrChangeRecords()
+    {
+        await using var host = await TestHost.StartAsync();
+        var actor = await host.RegisterAndLoginAsync();
+        var item = await host.CreateAsync(actor, Body("Original"));
+        var path = $"{Subscriptions}/{item.Id}";
+
+        object[] invalid =
+        [
+            Body("   "), Body(new string('x', 101)), Body("Bad\0name"), Body("Bad\nname"),
+            Body("Negative", -1m), Body("Zero", 0m), Body("Fraction", 1.001m),
+            Body("Overflow", 10000000000000000m),
+            new { name = "Unknown", amount = 1, billingCycle = "weekly", nextPaymentDate = "2027-01-15" },
+            new { name = "Numeric", amount = 1, billingCycle = 1, nextPaymentDate = "2027-01-15" },
+            new { name = "Date", amount = 1, billingCycle = "monthly", nextPaymentDate = "0001-01-01" },
+            new { name = "Date", amount = 1, billingCycle = "monthly", nextPaymentDate = "9999-12-31" },
+            new { name = "Date", amount = 1, billingCycle = "monthly", nextPaymentDate = "invalid" },
+            new { name = (string?)null, amount = 1, billingCycle = "monthly", nextPaymentDate = "2027-01-15" },
+            new { name = "Missing" }
+        ];
+        foreach (var body in invalid)
+        {
+            await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, Subscriptions, actor.AccessToken, body);
+            await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Put, path, actor.AccessToken, body);
+        }
+        await host.ExpectRawStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, Subscriptions, "{", actor.AccessToken);
+        await host.ExpectRawStatusAsync(HttpStatusCode.UnsupportedMediaType, HttpMethod.Post, Subscriptions,
+            "text", actor.AccessToken, mediaType: "text/plain");
+        Assert.Equal(item, Assert.Single(await host.ListAsync(actor)));
+        var boundary = await host.CreateAsync(actor, Body(new string('x', 100), 9999999999999999.99m));
+        Assert.Equal(100, boundary.Name.Length);
+        Assert.Equal(9999999999999999.99m, boundary.Amount);
+    }
+
+    [Fact(Skip = SkipReason, SkipUnless = nameof(HasDatabase))]
+    public async Task OversizedDeclaredAndChunkedBodiesAreRejectedAndBoundaryIsAccepted()
+    {
+        await using var host = await TestHost.StartAsync();
+        var actor = await host.RegisterAndLoginAsync();
+        var json = JsonSerializer.Serialize(Body("Boundary"));
+        var exact = json.PadRight(RequestInputPolicy.MaxBodyBytes);
+        var oversized = exact + " ";
+        Assert.Equal(RequestInputPolicy.MaxBodyBytes, Encoding.UTF8.GetByteCount(exact));
+
+        await host.ExpectRawStatusAsync(HttpStatusCode.Created, HttpMethod.Post, Subscriptions, exact, actor.AccessToken);
+        await host.ExpectRawStatusAsync(HttpStatusCode.RequestEntityTooLarge, HttpMethod.Post, Subscriptions, oversized, actor.AccessToken);
+        await host.ExpectOversizedChunkedAsync(Subscriptions, oversized, actor.AccessToken);
+        await host.ExpectRawStatusAsync(HttpStatusCode.RequestEntityTooLarge, HttpMethod.Post, "/api/auth/login", oversized);
+        Assert.Equal("Boundary", Assert.Single(await host.ListAsync(actor)).Name);
+    }
+
+    [Fact(Skip = SkipReason, SkipUnless = nameof(HasDatabase))]
+    public async Task InvalidEmailInputIsRejectedBeforeIdentityStoreAccess()
+    {
+        await using var host = await TestHost.StartAsync();
+        foreach (var email in new[] { new string('x', 257) + "@example.com", "bad\0@example.com", "   " })
+        {
+            var body = new { email, password = "Test-Password123!" };
+            await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/register", body: body);
+            await host.ExpectStatusAsync(HttpStatusCode.BadRequest, HttpMethod.Post, "/api/auth/login", body: body);
+        }
+        await host.RegisterAndLoginAsync();
     }
 }

@@ -113,13 +113,38 @@ internal static class AccountRecovery
                 "Subviora\n\nCopy this code into the app:\n\n" + code +
                 "\n\nThe code expires in 30 minutes. If you did not request it, ignore this email.", timeout.Token);
         }
-        catch (Exception) when (!http.RequestAborted.IsCancellationRequested)
+        catch (Exception error) when (!http.RequestAborted.IsCancellationRequested)
         {
             // Same public response for unknown accounts and provider failures.
+            // Never pass the exception itself to the logger: AWS error messages can contain recipient addresses.
             http.RequestServices.GetRequiredService<ILogger<EmailRecoveryPolicy>>()
-                .LogWarning("Account email delivery failed; the user can request another code.");
+                .LogWarning("Account email delivery failed; the user can request another code. FailureCode={FailureCode} ExceptionType={ExceptionType} ProviderStatus={ProviderStatus}",
+                    DeliveryFailureCode(error), error.GetType().Name,
+                    error is Amazon.Runtime.AmazonServiceException aws ? (int?)aws.StatusCode : null);
         }
     }
+
+    internal static string DeliveryFailureCode(Exception error) => error switch
+    {
+        Amazon.Runtime.AmazonServiceException aws => aws.ErrorCode switch
+        {
+            "AccessDenied" or "AccessDeniedException" or "UnauthorizedOperation"
+                or "MessageRejected" or "MessageRejectedException"
+                or "MailFromDomainNotVerified" or "MailFromDomainNotVerifiedException"
+                or "NotFoundException" or "BadRequestException"
+                or "AccountSuspendedException" or "SendingPausedException"
+                or "TooManyRequestsException" or "LimitExceededException"
+                or "Throttling" or "ThrottlingException"
+                or "InvalidClientTokenId" or "ExpiredToken" or "ExpiredTokenException"
+                or "UnrecognizedClientException" or "InvalidSignatureException"
+                or "SignatureDoesNotMatch" => aws.ErrorCode,
+            _ => "OtherAwsServiceError"
+        },
+        OperationCanceledException => "DeliveryTimeout",
+        System.Net.Http.HttpRequestException => "TransportFailure",
+        Amazon.Runtime.AmazonClientException => "AwsClientFailure",
+        _ => "UnexpectedFailure"
+    };
 
     private static async Task<IResult> RegisterAsync(RegistrationInput input, UserManager<IdentityUser> users,
         EmailRecoveryPolicy policy, IAccountEmailSender sender, HttpContext http)

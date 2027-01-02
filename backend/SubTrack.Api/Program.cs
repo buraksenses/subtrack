@@ -10,6 +10,23 @@ using System.Text.Json;
 using System.Text.Json.Serialization;
 
 var builder = WebApplication.CreateBuilder(args);
+if (builder.Environment.IsProduction())
+{
+    builder.Logging.ClearProviders();
+    builder.Logging.AddJsonConsole(options =>
+    {
+        options.TimestampFormat = "yyyy-MM-ddTHH:mm:ss.fffZ";
+        options.UseUtcTimestamp = true;
+        options.IncludeScopes = false;
+    });
+    builder.Logging.SetMinimumLevel(LogLevel.Information);
+    builder.Logging.AddFilter("Microsoft.AspNetCore", LogLevel.Warning);
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore", LogLevel.Warning);
+    // RequestTelemetry supplies a safe summary without raw URLs, SQL or exception messages.
+    builder.Logging.AddFilter("Microsoft.AspNetCore.Hosting.Diagnostics", LogLevel.None);
+    builder.Logging.AddFilter("Microsoft.AspNetCore.Diagnostics.ExceptionHandlerMiddleware", LogLevel.None);
+    builder.Logging.AddFilter("Microsoft.EntityFrameworkCore.Database.Command", LogLevel.None);
+}
 RequestInputPolicy.Configure(builder);
 builder.Services.AddDbContext<AppDbContext>(o => o.UseNpgsql(
     builder.Configuration.GetConnectionString("DefaultConnection")
@@ -50,6 +67,8 @@ builder.Services.AddHealthChecks();
 var app = builder.Build();
 if (requireKms && string.IsNullOrWhiteSpace(kmsKeyArn))
     throw new InvalidOperationException("DataProtection:KmsKeyArn is required in production.");
+if (app.Environment.IsProduction())
+    app.UseMiddleware<RequestTelemetry>();
 app.UseExceptionHandler();
 app.UseForwardedHeaders();
 app.UseRequestInputPolicy();
